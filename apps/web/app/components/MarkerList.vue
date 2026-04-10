@@ -44,7 +44,7 @@ function formatTime(t: number): string {
 				</button>
 
 				<button
-					class="w-6 h-6 flex items-center justify-center rounded opacity-0 group-hover:opacity-100 hover:bg-[var(--color-danger)] hover:text-white transition-all text-[var(--color-text-muted)]"
+					class="w-6 h-6 flex items-center justify-center rounded hover:bg-[var(--color-danger)] hover:text-white transition-all text-[var(--color-text-muted)]"
 					title="Remove marker"
 					@click="emit('remove', marker.id)"
 				>

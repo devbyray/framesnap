@@ -8,6 +8,11 @@ const sessionId = computed(() => route.query.session as string | undefined)
 // Redirect back if no session param
 onMounted(() => {
 	if (!sessionId.value) router.replace('/')
+	document.addEventListener('keydown', onGlobalKeyDown)
+})
+
+onUnmounted(() => {
+	document.removeEventListener('keydown', onGlobalKeyDown)
 })
 
 const { markers, addMarker, removeMarker } = useMarkers()
@@ -23,6 +28,19 @@ const videoSrc = computed(() =>
 )
 
 const playerRef = ref<{ seek: (t: number) => void } | null>(null)
+
+/** Arrow key scrubbing — ignored when typing in an input/textarea. */
+function onGlobalKeyDown(e: KeyboardEvent): void {
+	const tag = (e.target as HTMLElement).tagName.toLowerCase()
+	if (tag === 'input' || tag === 'textarea') return
+	if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+
+	e.preventDefault()
+	const step = e.shiftKey ? 1 : 5
+	const delta = e.key === 'ArrowRight' ? step : -step
+	const next = Math.max(0, Math.min(duration.value, currentTime.value + delta))
+	onSeek(next)
+}
 
 async function onVideoLoaded(videoDuration: number): Promise<void> {
 	duration.value = videoDuration

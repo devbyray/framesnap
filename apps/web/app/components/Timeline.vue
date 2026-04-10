@@ -56,7 +56,13 @@ function formatTime(t: number): string {
 		<!-- Current time label -->
 		<div class="flex justify-between text-xs text-[var(--color-text-muted)] px-1">
 			<span>{{ formatTime(currentTime) }}</span>
-			<span class="text-[var(--color-text-muted)]">Press <kbd class="px-1 py-0.5 rounded bg-[var(--color-surface-overlay)] font-mono text-xs">M</kbd> to add marker</span>
+			<span class="text-[var(--color-text-muted)]">
+				<kbd class="px-1 py-0.5 rounded bg-[var(--color-surface-overlay)] font-mono text-xs">←</kbd>
+				<kbd class="px-1 py-0.5 rounded bg-[var(--color-surface-overlay)] font-mono text-xs">→</kbd>
+				scrub &nbsp;·&nbsp;
+				<kbd class="px-1 py-0.5 rounded bg-[var(--color-surface-overlay)] font-mono text-xs">M</kbd>
+				marker
+			</span>
 			<span>{{ formatTime(duration) }}</span>
 		</div>
 
