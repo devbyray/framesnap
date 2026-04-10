@@ -1,0 +1,23 @@
+# Node
+node_modules/
+.pnpm-store/
+
+# Nuxt
+apps/web/.nuxt/
+apps/web/.output/
+apps/web/dist/
+
+# Rust
+api/target/
+
+# Temp / uploads
+api/tmp/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env
+.env
+.env.*
+!.env.example

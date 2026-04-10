@@ -1,0 +1,16 @@
+{
+	"name": "video-to-photo",
+	"private": true,
+	"scripts": {
+		"dev:web": "pnpm --filter web dev",
+		"build:web": "pnpm --filter web build",
+		"test:web": "pnpm --filter web test",
+		"dev:api": "cd api && cargo run",
+		"build:api": "cd api && cargo build --release",
+		"test:api": "cd api && cargo test",
+		"dev": "concurrently \"pnpm dev:web\" \"pnpm dev:api\""
+	},
+	"devDependencies": {
+		"concurrently": "^9.1.2"
+	}
+}

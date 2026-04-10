@@ -1,0 +1,100 @@
+mod handlers;
+mod models;
+mod services;
+
+use actix_cors::Cors;
+use actix_web::{middleware, web, App, HttpServer};
+use models::session::new_session_store;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::time;
+
+const SESSION_TTL_SECS: u64 = 3600; // 1 hour
+
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+	tracing_subscriber::fmt()
+		.with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+		.init();
+
+	let sessions = new_session_store();
+	let sessions_for_cleanup = sessions.clone();
+
+	// Background TTL cleanup task.
+	tokio::spawn(async move {
+		let mut interval = time::interval(Duration::from_secs(300)); // every 5 min
+		loop {
+			interval.tick().await;
+			let now = SystemTime::now()
+				.duration_since(UNIX_EPOCH)
+				.unwrap_or_default()
+				.as_secs();
+
+			let expired: Vec<_> = {
+				let store = sessions_for_cleanup.lock().unwrap();
+				store
+					.values()
+					.filter(|s| now - s.created_at > SESSION_TTL_SECS)
+					.map(|s| (s.session_id.clone(), s.file_path.clone()))
+					.collect()
+			};
+
+			for (id, path) in expired {
+				let _ = tokio::fs::remove_file(&path).await;
+				let prefix = format!("{id}");
+				if let Ok(mut dir) = tokio::fs::read_dir("tmp").await {
+					while let Ok(Some(entry)) = dir.next_entry().await {
+						let name = entry.file_name();
+						if name.to_string_lossy().starts_with(&prefix) {
+							let _ = tokio::fs::remove_file(entry.path()).await;
+						}
+					}
+				}
+				sessions_for_cleanup.lock().unwrap().remove(&id);
+				tracing::info!("TTL-cleaned session {id}");
+			}
+		}
+	});
+
+	let _ = tokio::fs::create_dir_all("tmp").await;
+
+	tracing::info!("Starting server on http://0.0.0.0:8080");
+
+	HttpServer::new(move || {
+		let cors = Cors::default()
+			.allow_any_origin()
+			.allow_any_method()
+			.allow_any_header()
+			.max_age(3600);
+
+		App::new()
+			.wrap(cors)
+			.wrap(middleware::Logger::default())
+			.app_data(web::Data::new(sessions.clone()))
+			// 1 MB limit for JSON bodies (export timestamps list)
+			.app_data(web::JsonConfig::default().limit(1_048_576))
+			.route("/api/upload", web::post().to(handlers::upload::upload))
+			.route(
+				"/api/stream/{session_id}",
+				web::get().to(handlers::stream::stream),
+			)
+			.route(
+				"/api/thumbnails/{session_id}",
+				web::get().to(handlers::thumbnails::thumbnails),
+			)
+			.route(
+				"/api/frame/{session_id}",
+				web::get().to(handlers::frame::frame),
+			)
+			.route(
+				"/api/export/{session_id}",
+				web::post().to(handlers::export::export),
+			)
+			.route(
+				"/api/session/{session_id}",
+				web::delete().to(handlers::cleanup::delete_session),
+			)
+	})
+	.bind("0.0.0.0:8080")?
+	.run()
+	.await
+}
