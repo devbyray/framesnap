@@ -23,7 +23,10 @@ export default defineNuxtConfig({
 
 	runtimeConfig: {
 		public: {
-			apiBase: process.env.NUXT_PUBLIC_API_BASE ?? '',
+			// Default points to the local dev API.
+			// In Docker this is overridden to '' via NUXT_PUBLIC_API_BASE so that
+			// relative /api/* URLs are routed through the nginx proxy.
+			apiBase: process.env.NUXT_PUBLIC_API_BASE ?? 'http://localhost:8080',
 		},
 	},
 })
