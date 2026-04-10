@@ -70,6 +70,8 @@ async fn main() -> std::io::Result<()> {
 			.wrap(cors)
 			.wrap(middleware::Logger::default())
 			.app_data(web::Data::new(sessions.clone()))
+			// 4 GB raw payload limit — needed for large video uploads via multipart.
+			.app_data(web::PayloadConfig::default().limit(4 * 1024 * 1024 * 1024))
 			// 1 MB limit for JSON bodies (export timestamps list)
 			.app_data(web::JsonConfig::default().limit(1_048_576))
 			.route("/api/upload", web::post().to(handlers::upload::upload))

@@ -36,11 +36,19 @@ pub async fn probe_video(path: &Path) -> Result<(f64, u32, u32)> {
 	Ok((duration, width, height))
 }
 
-/// Generate a horizontal tile sprite: one frame per second, each scaled to 160px wide.
-/// All frames are tiled in a single row and written as JPEG.
+/// Generate a horizontal tile sprite for the timeline.
+/// Capped at MAX_STRIP_FRAMES frames regardless of video length, so a 2-hour
+/// video doesn't produce a 7200-frame FFmpeg job.
 pub async fn generate_thumbnail_strip(input: &Path, output: &Path, duration: f64) -> Result<()> {
-	let n_frames = (duration.floor() as u32).max(1);
-	let vf = format!("fps=1,scale=160:-1,tile={n_frames}x1");
+	const MAX_STRIP_FRAMES: u32 = 120;
+
+	let total_secs = duration.floor() as u32;
+	let n_frames = total_secs.min(MAX_STRIP_FRAMES).max(1);
+	// Choose an interval so we always get at most MAX_STRIP_FRAMES frames.
+	let interval = (total_secs as f64 / n_frames as f64).max(1.0);
+	let fps = format!("1/{}", interval.round() as u32);
+
+	let vf = format!("fps={fps},scale=160:-1,tile={n_frames}x1");
 
 	let status = Command::new("ffmpeg")
 		.args(["-y", "-i"])
