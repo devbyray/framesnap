@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Background -->
+  <rect width="512" height="512" rx="100" fill="#0f172a"/>
+
+  <!-- Film sprockets - left -->
+  <rect x="28" y="90"  width="48" height="32" rx="6" fill="#1e40af"/>
+  <rect x="28" y="152" width="48" height="32" rx="6" fill="#1e40af"/>
+  <rect x="28" y="214" width="48" height="32" rx="6" fill="#1e40af"/>
+  <rect x="28" y="276" width="48" height="32" rx="6" fill="#1e40af"/>
+  <rect x="28" y="338" width="48" height="32" rx="6" fill="#1e40af"/>
+  <rect x="28" y="400" width="48" height="32" rx="6" fill="#1e40af"/>
+
+  <!-- Film sprockets - right -->
+  <rect x="436" y="90"  width="48" height="32" rx="6" fill="#1e40af"/>
+  <rect x="436" y="152" width="48" height="32" rx="6" fill="#1e40af"/>
+  <rect x="436" y="214" width="48" height="32" rx="6" fill="#1e40af"/>
+  <rect x="436" y="276" width="48" height="32" rx="6" fill="#1e40af"/>
+  <rect x="436" y="338" width="48" height="32" rx="6" fill="#1e40af"/>
+  <rect x="436" y="400" width="48" height="32" rx="6" fill="#1e40af"/>
+
+  <!-- Film frame background -->
+  <rect x="90" y="76" width="332" height="360" rx="12" fill="#0f2044"/>
+
+  <!-- Lens outer ring -->
+  <circle cx="256" cy="256" r="120" fill="#1e40af"/>
+  <!-- Lens inner ring -->
+  <circle cx="256" cy="256" r="90"  fill="#1d4ed8"/>
+  <!-- Shutter ring -->
+  <circle cx="256" cy="256" r="52"  fill="none" stroke="#eff6ff" stroke-width="8" opacity="0.9"/>
+  <!-- Center dot (snap) -->
+  <circle cx="256" cy="256" r="22"  fill="#eff6ff"/>
+</svg>

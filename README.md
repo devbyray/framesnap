@@ -1,6 +1,6 @@
 # Framesnap
 
-Browser-based app to extract high-quality PNG frames from videos. Upload a video, scrub through the timeline, set markers, and export them as a ZIP of PNGs. Run it locally or self-host it anywhere you like.
+Browser-based app to extract high-quality PNG frames from videos. Upload a video, scrub through the timeline, set markers, and export them as a ZIP of PNGs. Run it locally or self-host it anywhere you like. **Installable as a PWA** on desktop and mobile.
 
 ## Stack
 
@@ -11,7 +11,23 @@ Browser-based app to extract high-quality PNG frames from videos. Upload a video
 | Testing  | Vitest + Vue Test Utils                  |
 | Backend  | Rust (Actix-web 4 + Tokio)               |
 | Video    | FFmpeg (CLI subprocess)                  |
+| PWA      | @vite-pwa/nuxt (Workbox)                 |
 | Monorepo | pnpm workspaces                          |
+
+## Install as PWA
+
+Framesnap can be installed as a native-like app on any platform:
+
+| Platform | How to install |
+|----------|---------------|
+| Chrome / Edge (desktop) | Click the **install icon** (⊕) in the address bar |
+| Android | Browser menu → **Add to Home Screen** |
+| iOS / Safari | Share → **Add to Home Screen** |
+| macOS / Windows | Chrome → address bar install icon |
+
+> **Note:** PWA installation requires **HTTPS** in production. `http://localhost` works without HTTPS during development.
+
+The service worker caches the app shell for fast loads and works offline for the UI. Video processing always requires a network connection to the API.
 
 ## Docker (recommended)
 
