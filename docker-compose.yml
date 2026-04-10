@@ -1,0 +1,39 @@
+services:
+  framesnap-proxy:
+    image: nginx:1.27-alpine
+    ports:
+      - "${FRAMESNAP_PORT:-80}:80"
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      framesnap-api:
+        condition: service_started
+      framesnap-web:
+        condition: service_started
+    restart: unless-stopped
+
+  framesnap-api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    environment:
+      FRAMESNAP_MAX_UPLOAD_BYTES: ${FRAMESNAP_MAX_UPLOAD_BYTES:-4294967296}
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      # Named volume for temp uploads and extracted frames — survives container restarts.
+      - framesnap-tmp:/app/tmp
+    # Not exposed publicly — only reachable via framesnap-proxy.
+    restart: unless-stopped
+
+  framesnap-web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    environment:
+      # Empty = use relative /api/* URLs so nginx proxy handles routing.
+      NUXT_PUBLIC_API_BASE: ${NUXT_PUBLIC_API_BASE:-}
+    # Not exposed publicly — only reachable via framesnap-proxy.
+    restart: unless-stopped
+
+volumes:
+  framesnap-tmp:

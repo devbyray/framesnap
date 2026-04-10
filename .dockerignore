@@ -1,0 +1,32 @@
+# Root .dockerignore — prevents unnecessary files from being sent as build context.
+
+.git
+.gitignore
+
+# Node
+node_modules
+apps/web/node_modules
+apps/web/.nuxt
+apps/web/.output
+
+# Rust
+api/target
+
+# Temp uploads / extracted frames
+api/tmp
+
+# Test videos / media files
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env files
+.env
+.env.*
+!.env.example

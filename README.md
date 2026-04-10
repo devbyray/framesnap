@@ -13,14 +13,53 @@ Browser-based app to extract high-quality PNG frames from videos. Upload a video
 | Video    | FFmpeg (CLI subprocess)                  |
 | Monorepo | pnpm workspaces                          |
 
-## Prerequisites
+## Docker (recommended)
+
+The easiest way to run Framesnap. Requires [Docker](https://docs.docker.com/get-docker/) with the Compose plugin.
+
+```bash
+# 1. Copy the example env file
+cp .env.example .env
+
+# 2. Build and start all services
+docker compose up --build
+```
+
+Open **http://localhost** in your browser.
+
+### Services
+
+| Service | Role | Exposed |
+|---------|------|---------|
+| `framesnap-proxy` | Nginx reverse proxy | `:80` (public) |
+| `framesnap-api` | Rust backend | internal only |
+| `framesnap-web` | Nuxt SSR frontend | internal only |
+
+### Configuration
+
+All settings are in `.env` (copy from `.env.example`):
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `FRAMESNAP_MAX_UPLOAD_BYTES` | `4294967296` (4 GB) | Maximum video upload size in bytes |
+| `NUXT_PUBLIC_API_BASE` | `` (empty) | API base URL — leave empty when using the proxy |
+| `FRAMESNAP_PORT` | `80` | Host port for the nginx proxy |
+| `RUST_LOG` | `info` | Rust log level (`error`/`warn`/`info`/`debug`) |
+
+### Self-hosting
+
+To run on a server, point a domain at the machine and optionally add TLS termination (e.g. via Caddy or Traefik) in front of `framesnap-proxy`.
+
+---
+
+## Local development (without Docker)
+
+### Prerequisites
 
 - [pnpm](https://pnpm.io) v9+
 - [Rust](https://rustup.rs) (stable)
 - [FFmpeg](https://ffmpeg.org) in `$PATH` (`brew install ffmpeg` / `apt install ffmpeg`)
 - Node.js 20+
-
-## Getting started
 
 ```bash
 # Install all frontend deps
