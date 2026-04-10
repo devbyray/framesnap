@@ -25,7 +25,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Open **http://localhost** in your browser.
+Open **http://localhost:8090** in your browser.
 
 ### Services
 
@@ -43,7 +43,7 @@ All settings are in `.env` (copy from `.env.example`):
 |----------|---------|-------------|
 | `FRAMESNAP_MAX_UPLOAD_BYTES` | `4294967296` (4 GB) | Maximum video upload size in bytes |
 | `NUXT_PUBLIC_API_BASE` | `` (empty) | API base URL — leave empty when using the proxy |
-| `FRAMESNAP_PORT` | `80` | Host port for the nginx proxy |
+| `FRAMESNAP_PORT` | `8090` | Host port for the nginx proxy |
 | `RUST_LOG` | `info` | Rust log level (`error`/`warn`/`info`/`debug`) |
 
 ### Self-hosting
