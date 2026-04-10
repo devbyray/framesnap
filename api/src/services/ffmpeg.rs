@@ -48,7 +48,11 @@ pub async fn generate_thumbnail_strip(input: &Path, output: &Path, duration: f64
 	let interval = (total_secs as f64 / n_frames as f64).max(1.0);
 	let fps = format!("1/{}", interval.round() as u32);
 
-	let vf = format!("fps={fps},scale=160:-1,tile={n_frames}x1");
+	// Center-crop each frame to 160×80 so the sprite height always matches the
+	// timeline container exactly — no vertical distortion regardless of video
+	// aspect ratio. force_original_aspect_ratio=increase scales up to at least
+	// 160×80, then crop takes the center slice.
+	let vf = format!("fps={fps},scale=160:80:force_original_aspect_ratio=increase,crop=160:80,tile={n_frames}x1");
 
 	let status = Command::new("ffmpeg")
 		.args(["-y", "-i"])

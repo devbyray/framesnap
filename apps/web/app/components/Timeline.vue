@@ -6,6 +6,7 @@ const props = defineProps<{
 	currentTime: number
 	markers: Marker[]
 	thumbnailStripUrl: string | null
+	isFetchingStrip: boolean
 }>()
 
 const emit = defineEmits<{
@@ -69,10 +70,21 @@ function formatTime(t: number): string {
 		<!-- Track -->
 		<div
 			ref="trackRef"
-			class="relative h-14 rounded-lg overflow-hidden cursor-pointer bg-[var(--color-surface-overlay)] border border-[var(--color-border)]"
+			class="relative h-20 rounded-lg overflow-hidden cursor-pointer bg-[var(--color-surface-overlay)] border border-[var(--color-border)]"
 			:style="thumbnailStripUrl ? `background-image: url(${thumbnailStripUrl}); background-size: 100% 100%; background-repeat: no-repeat;` : ''"
 			@click="onClick"
 		>
+			<!-- Loading skeleton while thumbnail strip is being generated -->
+			<div
+				v-if="isFetchingStrip"
+				class="absolute inset-0 flex items-center justify-center gap-3 z-30 bg-[var(--color-surface-overlay)]"
+			>
+				<svg class="w-4 h-4 animate-spin text-[var(--color-accent)] shrink-0" fill="none" viewBox="0 0 24 24">
+					<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
+					<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+				</svg>
+				<span class="text-xs text-[var(--color-text-muted)]">Generating timeline…</span>
+			</div>
 			<!-- Scrubber -->
 			<div
 				class="absolute top-0 bottom-0 w-0.5 bg-white opacity-90 pointer-events-none z-10"

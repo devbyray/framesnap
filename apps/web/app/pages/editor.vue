@@ -97,6 +97,7 @@ async function onExport(): Promise<void> {
 					:current-time="currentTime"
 					:markers="markers"
 					:thumbnail-strip-url="thumbnailStripUrl"
+					:is-fetching-strip="isFetchingStrip"
 					@seek="onSeek"
 					@add-marker="onAddMarker"
 				/>
