@@ -1,6 +1,6 @@
-# Video to Photo
+# Framesnap
 
-Browser-based app to extract high-quality PNG frames from videos. Upload a video, scrub through the timeline, set markers, and export them as a ZIP of PNGs.
+Browser-based app to extract high-quality PNG frames from videos. Upload a video, scrub through the timeline, set markers, and export them as a ZIP of PNGs. Run it locally or self-host it anywhere you like.
 
 ## Stack
 

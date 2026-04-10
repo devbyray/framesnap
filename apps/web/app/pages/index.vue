@@ -14,7 +14,7 @@ async function handleUpload(file: File): Promise<void> {
 <template>
 	<main class="min-h-screen flex flex-col items-center justify-center gap-8 px-4">
 		<div class="text-center">
-			<h1 class="text-4xl font-bold tracking-tight mb-2">Video to Photo</h1>
+			<h1 class="text-4xl font-bold tracking-tight mb-2">Framesnap</h1>
 			<p class="text-[var(--color-text-muted)]">Upload a video, set markers, export frames as PNG</p>
 		</div>
 

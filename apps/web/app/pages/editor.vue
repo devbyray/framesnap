@@ -59,7 +59,7 @@ async function onExport(): Promise<void> {
 				</svg>
 				Upload another video
 			</NuxtLink>
-			<h1 class="text-lg font-semibold">Video to Photo</h1>
+			<h1 class="text-lg font-semibold">Framesnap</h1>
 			<div class="w-32" /><!-- spacer -->
 		</header>
 
