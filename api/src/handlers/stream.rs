@@ -1,10 +1,9 @@
 use actix_files::NamedFile;
-use actix_web::{web, HttpRequest, Result};
+use actix_web::{web, Result};
 
 use crate::models::session::SessionStore;
 
 pub async fn stream(
-	req: HttpRequest,
 	path: web::Path<String>,
 	sessions: web::Data<SessionStore>,
 ) -> Result<NamedFile> {

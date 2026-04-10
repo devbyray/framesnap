@@ -17,7 +17,7 @@ pub async fn thumbnails(
 		}
 	};
 
-	let strip_path = PathBuf::from("tmp").join(format!("{session_id}_strip.webp"));
+	let strip_path = PathBuf::from("tmp").join(format!("{session_id}_strip.jpg"));
 
 	if !strip_path.exists() {
 		if let Err(e) = generate_thumbnail_strip(&file_path, &strip_path, duration).await {
@@ -28,7 +28,7 @@ pub async fn thumbnails(
 
 	match tokio::fs::read(&strip_path).await {
 		Ok(bytes) => HttpResponse::Ok()
-			.content_type("image/webp")
+			.content_type("image/jpeg")
 			.append_header(("Cache-Control", "public, max-age=3600"))
 			.body(bytes),
 		Err(e) => HttpResponse::InternalServerError().body(format!("Read error: {e}")),

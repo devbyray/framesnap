@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::process::Stdio;
 use anyhow::{anyhow, Result};
 use tokio::process::Command;
 
@@ -12,11 +13,14 @@ pub async fn probe_video(path: &Path) -> Result<(f64, u32, u32)> {
 			"-of", "csv=p=0",
 		])
 		.arg(path)
+		.stdin(Stdio::null())
+		.stdout(Stdio::piped())
+		.stderr(Stdio::null())
 		.output()
 		.await?;
 
 	if !output.status.success() {
-		return Err(anyhow!("ffprobe failed: {}", String::from_utf8_lossy(&output.stderr)));
+		return Err(anyhow!("ffprobe failed"));
 	}
 
 	let stdout = String::from_utf8_lossy(&output.stdout);
@@ -32,22 +36,20 @@ pub async fn probe_video(path: &Path) -> Result<(f64, u32, u32)> {
 	Ok((duration, width, height))
 }
 
-/// Generate a WebP thumbnail strip: one frame per second, scaled to 160px wide.
-/// Returns the path to the generated image file.
+/// Generate a horizontal tile sprite: one frame per second, each scaled to 160px wide.
+/// All frames are tiled in a single row and written as JPEG.
 pub async fn generate_thumbnail_strip(input: &Path, output: &Path, duration: f64) -> Result<()> {
-	let fps = "1";
-	let scale = "160:-1";
+	let n_frames = (duration.floor() as u32).max(1);
+	let vf = format!("fps=1,scale=160:-1,tile={n_frames}x1");
 
 	let status = Command::new("ffmpeg")
 		.args(["-y", "-i"])
 		.arg(input)
-		.args([
-			"-vf",
-			&format!("fps={fps},scale={scale}"),
-			"-frames:v",
-			&duration.ceil().to_string(),
-		])
+		.args(["-vf", &vf, "-vframes", "1", "-q:v", "3"])
 		.arg(output)
+		.stdin(Stdio::null())
+		.stdout(Stdio::null())
+		.stderr(Stdio::null())
 		.status()
 		.await?;
 
@@ -65,6 +67,9 @@ pub async fn extract_frame(input: &Path, timestamp: f64, output: &Path) -> Resul
 		.arg(input)
 		.args(["-vframes", "1", "-f", "image2", "-vcodec", "png"])
 		.arg(output)
+		.stdin(Stdio::null())
+		.stdout(Stdio::null())
+		.stderr(Stdio::null())
 		.status()
 		.await?;
 
@@ -76,7 +81,6 @@ pub async fn extract_frame(input: &Path, timestamp: f64, output: &Path) -> Resul
 }
 
 /// Extract multiple frames and write them as PNG files into `output_dir`.
-/// Returns a list of (timestamp, file_path) tuples.
 pub async fn extract_frames(
 	input: &Path,
 	timestamps: &[f64],
@@ -98,10 +102,10 @@ pub async fn extract_frames(
 mod tests {
 	use super::*;
 
-	/// probe_video returns an error for a non-existent file.
 	#[tokio::test]
 	async fn probe_nonexistent_file_returns_error() {
 		let result = probe_video(Path::new("/tmp/does_not_exist.mp4")).await;
 		assert!(result.is_err());
 	}
 }
+

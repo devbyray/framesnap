@@ -10,6 +10,7 @@ use crate::models::session::{SessionStore, VideoSession};
 use crate::services::ffmpeg::probe_video;
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UploadResponse {
 	pub session_id: String,
 	pub duration: f64,
