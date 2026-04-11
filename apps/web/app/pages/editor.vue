@@ -75,11 +75,11 @@ async function onExport(): Promise<void> {
 }
 
 // ---- GIF ----
-function onGifRangeStart(v: number): void {
+function onGifStart(v: number): void {
 	setRange(v, gifRange.value?.end ?? Math.min(duration.value, v + 5))
 }
 
-function onGifRangeEnd(v: number): void {
+function onGifEnd(v: number): void {
 	setRange(gifRange.value?.start ?? Math.max(0, v - 5), v)
 }
 
@@ -142,16 +142,8 @@ async function onGenerateGif(): Promise<void> {
 					:gif-end="gifRange?.end ?? null"
 					@seek="onSeek"
 					@add-marker="onAddMarker"
-				/>
-
-				<!-- GIF range selector (GIF mode only) -->
-				<GifRangeSelector
-					v-if="mode === 'gif'"
-					:duration="duration"
-					:start="gifRange?.start ?? null"
-					:end="gifRange?.end ?? null"
-					@update:start="onGifRangeStart"
-					@update:end="onGifRangeEnd"
+					@update:gif-start="onGifStart"
+					@update:gif-end="onGifEnd"
 				/>
 
 				<!-- Frame preview (photo mode only) -->
