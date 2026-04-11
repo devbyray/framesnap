@@ -234,6 +234,8 @@ function toggleSection(section: 'crop' | 'resolution' | 'watermark') {
 </template>
 
 <style scoped>
+@reference "tailwindcss";
+
 .input-sm {
 	@apply bg-neutral-700 border border-neutral-600 rounded px-2 py-1 text-xs text-neutral-100 w-full focus:outline-none focus:border-teal-500;
 }
