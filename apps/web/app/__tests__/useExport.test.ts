@@ -46,7 +46,7 @@ describe('useExport', () => {
 			'http://localhost:8080/api/export/session-1',
 			expect.objectContaining({
 				method: 'POST',
-				body: JSON.stringify({ timestamps: [1.0, 5.5, 10.0] }),
+				body: JSON.stringify({ timestamps: [1.0, 5.5, 10.0], processing: {} }),
 			})
 		)
 		expect(isExporting.value).toBe(false)

@@ -106,6 +106,11 @@ async fn main() -> std::io::Result<()> {
 				"/api/session/{session_id}",
 				web::delete().to(handlers::cleanup::delete_session),
 			)
+			.route("/api/settings", web::get().to(handlers::settings::get_settings))
+			.route(
+				"/api/session/{session_id}/watermark",
+				web::post().to(handlers::watermark::upload_watermark),
+			)
 	})
 	.bind("0.0.0.0:8080")?
 	.run()

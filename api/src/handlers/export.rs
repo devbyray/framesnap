@@ -4,12 +4,15 @@ use serde::Deserialize;
 use std::io::Write;
 use std::path::PathBuf;
 
+use crate::models::processing::ProcessingOptions;
 use crate::models::session::SessionStore;
 use crate::services::ffmpeg::extract_frames;
 
 #[derive(Deserialize)]
 pub struct ExportRequest {
 	pub timestamps: Vec<f64>,
+	#[serde(default)]
+	pub processing: ProcessingOptions,
 }
 
 pub async fn export(
@@ -19,7 +22,7 @@ pub async fn export(
 	sessions: web::Data<SessionStore>,
 ) -> impl Responder {
 	let session_id = path.into_inner();
-	let timestamps = body.into_inner().timestamps;
+	let ExportRequest { timestamps, processing } = body.into_inner();
 
 	if timestamps.is_empty() {
 		return actix_web::Either::Left(HttpResponse::BadRequest().body("No timestamps provided"));
@@ -37,6 +40,10 @@ pub async fn export(
 		}
 	};
 
+	// Resolve watermark image path server-side (user upload or env default).
+	let mut opts = processing;
+	resolve_watermark_image(&session_id, &mut opts);
+
 	let frames_dir = PathBuf::from("tmp").join(format!("{session_id}_export"));
 	if let Err(e) = tokio::fs::create_dir_all(&frames_dir).await {
 		return actix_web::Either::Left(
@@ -44,7 +51,7 @@ pub async fn export(
 		);
 	}
 
-	let frames = match extract_frames(&file_path, &timestamps, &frames_dir).await {
+	let frames = match extract_frames(&file_path, &timestamps, &frames_dir, &opts).await {
 		Ok(f) => f,
 		Err(e) => {
 			return actix_web::Either::Left(
@@ -105,5 +112,24 @@ pub async fn export(
 		Err(e) => actix_web::Either::Left(
 			HttpResponse::InternalServerError().body(format!("Stream error: {e}")),
 		),
+	}
+}
+
+/// Resolve the watermark image path: prefer session-uploaded PNG,
+/// fall back to `FRAMESNAP_WATERMARK_IMAGE_PATH` env var.
+pub fn resolve_watermark_image(session_id: &str, opts: &mut ProcessingOptions) {
+	use crate::models::processing::WatermarkType;
+	if let Some(ref mut wm) = opts.watermark {
+		if wm.enabled && wm.wm_type == WatermarkType::Image && wm.image_path.is_none() {
+			let session_wm = PathBuf::from("tmp").join(format!("{session_id}_watermark.png"));
+			if session_wm.exists() {
+				wm.image_path = Some(session_wm);
+			} else if let Ok(env_path) = std::env::var("FRAMESNAP_WATERMARK_IMAGE_PATH") {
+				let p = PathBuf::from(env_path);
+				if p.exists() {
+					wm.image_path = Some(p);
+				}
+			}
+		}
 	}
 }

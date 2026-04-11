@@ -1,5 +1,6 @@
 import { ref, computed } from 'vue'
 import type { Ref } from 'vue'
+import type { ProcessingOptions } from './useImageOptions'
 
 export type GifQuality = 'small' | 'medium' | 'high'
 
@@ -34,7 +35,7 @@ export interface UseGif {
 	setRange: (start: number, end: number) => void
 	clearRange: () => void
 	setQuality: (q: GifQuality) => void
-	generateGif: (sessionId: string) => Promise<void>
+	generateGif: (sessionId: string, processing?: ProcessingOptions) => Promise<void>
 	clearGif: () => void
 }
 
@@ -55,7 +56,6 @@ export function useGif(): UseGif {
 	function setRange(start: number, end: number): void {
 		const clampedEnd = Math.min(end, start + MAX_GIF_DURATION)
 		gifRange.value = { start, end: clampedEnd }
-		// Clear any previous GIF when the range changes.
 		clearGif()
 	}
 
@@ -77,7 +77,7 @@ export function useGif(): UseGif {
 		error.value = null
 	}
 
-	async function generateGif(sessionId: string): Promise<void> {
+	async function generateGif(sessionId: string, processing: ProcessingOptions = {}): Promise<void> {
 		if (!gifRange.value) {
 			error.value = 'No range selected'
 			return
@@ -92,6 +92,7 @@ export function useGif(): UseGif {
 					start: gifRange.value.start,
 					end: gifRange.value.end,
 					quality: quality.value,
+					processing,
 				}),
 			})
 			if (!resp.ok) {

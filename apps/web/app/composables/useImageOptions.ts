@@ -1,0 +1,139 @@
+import { ref, computed } from 'vue'
+import type { AppSettings } from './useSettings'
+
+export interface CropRect {
+	x: number
+	y: number
+	width: number
+	height: number
+}
+
+export type WatermarkPosition =
+	| 'top-left' | 'top-center' | 'top-right'
+	| 'middle-left' | 'center' | 'middle-right'
+	| 'bottom-left' | 'bottom-center' | 'bottom-right'
+
+export interface WatermarkConfig {
+	enabled: boolean
+	type: 'text' | 'image'
+	text?: string
+	color?: string
+	fontSize?: number
+	position: WatermarkPosition
+}
+
+export interface ProcessingOptions {
+	crop?: CropRect | null
+	maxWidth?: number | null
+	watermark?: WatermarkConfig | null
+}
+
+export const MAX_WIDTH_PRESETS = [
+	{ label: 'Original', value: null },
+	{ label: '1080p', value: 1920 },
+	{ label: '720p', value: 1280 },
+	{ label: '480p', value: 854 },
+] as const
+
+export function useImageOptions(settings: AppSettings | null) {
+	// Crop
+	const cropEnabled = ref(false)
+	const crop = ref<CropRect>({ x: 0, y: 0, width: 1, height: 1 })
+
+	// Resolution
+	const maxWidth = ref<number | null>(null)
+
+	// Watermark — seed from server defaults if present
+	const def = settings?.defaultWatermark
+	const watermarkEnabled = ref(!!def)
+	const watermarkType = ref<'text' | 'image'>(
+		def?.type === 'image' ? 'image' : 'text',
+	)
+	const watermarkText = ref(def?.text ?? 'Framesnap')
+	const watermarkColor = ref(def?.color ?? '#ffffff')
+	const watermarkFontSize = ref(def?.fontSize ?? 24)
+	const watermarkPosition = ref<WatermarkPosition>(
+		(def?.position as WatermarkPosition) ?? 'bottom-right',
+	)
+	const watermarkPngFile = ref<File | null>(null)
+	const isUploadingWatermark = ref(false)
+	const watermarkUploadError = ref<string | null>(null)
+
+	// If the server locks the watermark, users cannot disable it.
+	const watermarkLocked = computed(() => settings?.watermarkLocked ?? false)
+
+	async function uploadWatermarkPng(sessionId: string, file: File): Promise<boolean> {
+		isUploadingWatermark.value = true
+		watermarkUploadError.value = null
+		try {
+			const form = new FormData()
+			form.append('file', file)
+			await $fetch(`/api/session/${sessionId}/watermark`, {
+				method: 'POST',
+				body: form,
+			})
+			watermarkPngFile.value = file
+			return true
+		} catch (e: unknown) {
+			watermarkUploadError.value = e instanceof Error ? e.message : 'Upload failed'
+			return false
+		} finally {
+			isUploadingWatermark.value = false
+		}
+	}
+
+	function toProcessingOptions(): ProcessingOptions {
+		const opts: ProcessingOptions = {}
+
+		if (cropEnabled.value && isMeaningfulCrop(crop.value)) {
+			opts.crop = { ...crop.value }
+		}
+
+		if (maxWidth.value !== null) {
+			opts.maxWidth = maxWidth.value
+		}
+
+		const wmEnabled = watermarkLocked.value || watermarkEnabled.value
+		if (wmEnabled) {
+			opts.watermark = {
+				enabled: true,
+				type: watermarkType.value,
+				text: watermarkText.value,
+				color: watermarkColor.value,
+				fontSize: watermarkFontSize.value,
+				position: watermarkPosition.value,
+			}
+		}
+
+		return opts
+	}
+
+	return {
+		// Crop
+		cropEnabled,
+		crop,
+		// Resolution
+		maxWidth,
+		// Watermark
+		watermarkEnabled,
+		watermarkLocked,
+		watermarkType,
+		watermarkText,
+		watermarkColor,
+		watermarkFontSize,
+		watermarkPosition,
+		watermarkPngFile,
+		isUploadingWatermark,
+		watermarkUploadError,
+		uploadWatermarkPng,
+		toProcessingOptions,
+	}
+}
+
+function isMeaningfulCrop(c: CropRect): boolean {
+	return (
+		c.width > 0.01 &&
+		c.height > 0.01 &&
+		(c.x > 0.001 || c.y > 0.001 || c.width < 0.999 || c.height < 0.999)
+	)
+}

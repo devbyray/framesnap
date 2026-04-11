@@ -1,10 +1,11 @@
 import { ref } from 'vue'
 import type { Ref } from 'vue'
+import type { ProcessingOptions } from './useImageOptions'
 
 export interface UseExport {
 	isExporting: Ref<boolean>
 	exportError: Ref<string | null>
-	exportFrames: (sessionId: string, timestamps: number[]) => Promise<void>
+	exportFrames: (sessionId: string, timestamps: number[], processing?: ProcessingOptions) => Promise<void>
 }
 
 export function useExport(): UseExport {
@@ -12,7 +13,11 @@ export function useExport(): UseExport {
 	const isExporting = ref(false)
 	const exportError = ref<string | null>(null)
 
-	async function exportFrames(sessionId: string, timestamps: number[]): Promise<void> {
+	async function exportFrames(
+		sessionId: string,
+		timestamps: number[],
+		processing: ProcessingOptions = {},
+	): Promise<void> {
 		if (timestamps.length === 0) {
 			exportError.value = 'No markers to export'
 			return
@@ -25,7 +30,7 @@ export function useExport(): UseExport {
 			const resp = await fetch(`${config.public.apiBase}/api/export/${sessionId}`, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ timestamps }),
+				body: JSON.stringify({ timestamps, processing }),
 			})
 
 			if (!resp.ok) {
@@ -42,7 +47,6 @@ export function useExport(): UseExport {
 			URL.revokeObjectURL(url)
 		} catch (err) {
 			exportError.value = err instanceof Error ? err.message : 'Unknown export error'
-			// Do NOT re-throw — error state is communicated via exportError ref.
 		} finally {
 			isExporting.value = false
 		}

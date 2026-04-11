@@ -2,6 +2,7 @@ use actix_web::{web, HttpResponse, Responder};
 use serde::Deserialize;
 use std::path::PathBuf;
 
+use crate::models::processing::ProcessingOptions;
 use crate::models::session::SessionStore;
 use crate::services::ffmpeg::extract_frame;
 
@@ -29,7 +30,7 @@ pub async fn frame(
 	let out_path = PathBuf::from("tmp").join(format!("{session_id}_frame_{timestamp:.3}.png"));
 
 	if !out_path.exists() {
-		if let Err(e) = extract_frame(&file_path, timestamp, &out_path).await {
+		if let Err(e) = extract_frame(&file_path, timestamp, &out_path, &ProcessingOptions::default()).await {
 			return HttpResponse::InternalServerError()
 				.body(format!("Frame extraction failed: {e}"));
 		}

@@ -16,8 +16,8 @@ RUN cargo build --release
 # ── Stage 2: Runtime ──────────────────────────────────────────────────────────
 FROM alpine:3.20
 
-# FFmpeg is required for all video processing.
-RUN apk add --no-cache ffmpeg ca-certificates
+# FFmpeg + ttf-dejavu (needed for drawtext watermark filter)
+RUN apk add --no-cache ffmpeg ca-certificates ttf-dejavu
 
 # Non-root user for security.
 RUN addgroup -S framesnap && adduser -S framesnap -G framesnap

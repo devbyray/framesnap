@@ -3,8 +3,10 @@ use actix_web::{web, HttpRequest, HttpResponse, Responder};
 use serde::Deserialize;
 use std::path::PathBuf;
 
+use crate::models::processing::ProcessingOptions;
 use crate::models::session::SessionStore;
 use crate::services::ffmpeg::generate_gif;
+use crate::handlers::export::resolve_watermark_image;
 
 const MAX_GIF_DURATION_SECS: f64 = 10.0;
 
@@ -32,6 +34,8 @@ pub struct GifRequest {
 	pub start: f64,
 	pub end: f64,
 	pub quality: GifQuality,
+	#[serde(default)]
+	pub processing: ProcessingOptions,
 }
 
 pub async fn create_gif(
@@ -41,7 +45,7 @@ pub async fn create_gif(
 	sessions: web::Data<SessionStore>,
 ) -> impl Responder {
 	let session_id = path.into_inner();
-	let GifRequest { start, end, quality } = body.into_inner();
+	let GifRequest { start, end, quality, processing } = body.into_inner();
 
 	// Validation
 	if start < 0.0 {
@@ -77,7 +81,10 @@ pub async fn create_gif(
 	let (width, fps) = quality.params();
 	let gif_path = PathBuf::from("tmp").join(format!("{session_id}_output.gif"));
 
-	if let Err(e) = generate_gif(&file_path, start, duration, width, fps, &gif_path).await {
+	let mut opts = processing;
+	resolve_watermark_image(&session_id, &mut opts);
+
+	if let Err(e) = generate_gif(&file_path, start, duration, width, fps, &gif_path, &opts).await {
 		return actix_web::Either::Left(
 			HttpResponse::InternalServerError().body(format!("GIF generation failed: {e}")),
 		);
@@ -109,38 +116,38 @@ pub async fn create_gif(
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+use super::*;
 
-	#[test]
-	fn quality_params_small() {
-		assert_eq!(GifQuality::Small.params(), (320, 10));
-	}
+#[test]
+fn quality_params_small() {
+assert_eq!(GifQuality::Small.params(), (320, 10));
+}
 
-	#[test]
-	fn quality_params_medium() {
-		assert_eq!(GifQuality::Medium.params(), (640, 15));
-	}
+#[test]
+fn quality_params_medium() {
+assert_eq!(GifQuality::Medium.params(), (640, 15));
+}
 
-	#[test]
-	fn quality_params_high() {
-		assert_eq!(GifQuality::High.params(), (960, 20));
-	}
+#[test]
+fn quality_params_high() {
+assert_eq!(GifQuality::High.params(), (960, 20));
+}
 
-	#[test]
-	fn duration_within_limit() {
-		let duration = 9.9_f64;
-		assert!(duration <= MAX_GIF_DURATION_SECS);
-	}
+#[test]
+fn duration_within_limit() {
+let duration = 9.9_f64;
+assert!(duration <= MAX_GIF_DURATION_SECS);
+}
 
-	#[test]
-	fn duration_exactly_at_limit() {
-		let duration = MAX_GIF_DURATION_SECS;
-		assert!(duration <= MAX_GIF_DURATION_SECS);
-	}
+#[test]
+fn duration_exactly_at_limit() {
+let duration = MAX_GIF_DURATION_SECS;
+assert!(duration <= MAX_GIF_DURATION_SECS);
+}
 
-	#[test]
-	fn duration_over_limit() {
-		let duration = 10.001_f64;
-		assert!(duration > MAX_GIF_DURATION_SECS);
-	}
+#[test]
+fn duration_over_limit() {
+let duration = 10.001_f64;
+assert!(duration > MAX_GIF_DURATION_SECS);
+}
 }

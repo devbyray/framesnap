@@ -3,6 +3,117 @@ use std::process::Stdio;
 use anyhow::{anyhow, Result};
 use tokio::process::Command;
 
+use crate::models::processing::{ProcessingOptions, WatermarkType};
+
+// ── Filter chain helpers ──────────────────────────────────────────────────────
+
+/// Builds the video filter chain that applies crop, max-width scaling, and an
+/// optional text watermark.  Returns `(extra_input, filter_flag, filter_value)`
+/// where `extra_input` is an optional path to a watermark PNG that should be
+/// passed as a second `-i` to FFmpeg, `filter_flag` is either `"-vf"` or
+/// `"-filter_complex"`, and `filter_value` is the filter string.
+///
+/// Caller inserts `extra_input` BEFORE the main `-i` is processed (i.e., after
+/// the regular inputs but see each call site for the correct ordering).
+pub fn build_video_filters(
+	opts: &ProcessingOptions,
+	mid_filters: &str, // injected between scale and watermark (e.g., "fps=1/2" for GIF)
+) -> (Option<std::path::PathBuf>, &'static str, String) {
+	let mut parts: Vec<String> = Vec::new();
+
+	// 1. Crop (user-selected region, normalised 0–1)
+	if let Some(crop) = &opts.crop {
+		if crop.is_meaningful() {
+			parts.push(format!(
+				"crop=iw*{:.6}:ih*{:.6}:iw*{:.6}:ih*{:.6}",
+				crop.width, crop.height, crop.x, crop.y
+			));
+		}
+	}
+
+	// 2. Max-width scale (lanczos, preserve aspect, round to even)
+	if let Some(mw) = opts.max_width {
+		parts.push(format!("scale='min(iw,{mw}):-2':flags=lanczos"));
+	}
+
+	// 3. Mid-filters (e.g., fps + GIF scale/crop injected by generate_gif)
+	if !mid_filters.is_empty() {
+		parts.push(mid_filters.to_string());
+	}
+
+	let base = parts.join(",");
+
+	// 4. Watermark
+	match &opts.watermark {
+		Some(wm) if wm.enabled => match wm.wm_type {
+			WatermarkType::Text => {
+				let text = wm.text.as_deref().unwrap_or("Framesnap");
+				let color = wm.color.as_deref().unwrap_or("white");
+				let size = wm.font_size.unwrap_or(24);
+				let (x, y) = wm.position.drawtext_coords(10);
+				// Escape single-quotes and colons that would break the filter string.
+				let esc = text.replace('\'', "\u{2019}").replace(':', "-");
+				let dt = format!(
+					"drawtext=text='{esc}':fontcolor={color}:fontsize={size}:\
+					 x={x}:y={y}:box=1:boxcolor=black@0.4:boxborderw=4"
+				);
+				let vf = if base.is_empty() { dt } else { format!("{base},{dt}") };
+				(None, "-vf", vf)
+			}
+			WatermarkType::Image => {
+				if let Some(img) = &wm.image_path {
+					let (x, y) = wm.position.overlay_coords(10);
+					// filter_complex: [0:v]<base>[vid];[vid][1:v]overlay=X:Y[out]
+					let base_part = if base.is_empty() {
+						"[0:v]".to_string()
+					} else {
+						format!("[0:v]{base}[vid];[vid]")
+					};
+					let fc = format!("{base_part}[1:v]overlay={x}:{y}[out]");
+					return (Some(img.clone()), "-filter_complex", fc);
+				}
+				// No image path resolved — fall back to base filters only.
+				(None, "-vf", base)
+			}
+		},
+		_ => (None, "-vf", base),
+	}
+}
+
+/// Like `build_video_filters` but wraps the chain in the GIF palette split so
+/// we get best-quality single-pass palette generation.
+pub fn build_gif_filters(
+	opts: &ProcessingOptions,
+	fps: &str,
+	gif_width: u32,
+) -> (Option<std::path::PathBuf>, String) {
+	// The GIF-specific base: fps + lanczos scale to gif_width × 80, center crop.
+	let gif_mid = format!(
+		"fps={fps},scale={gif_width}:80:force_original_aspect_ratio=increase,crop={gif_width}:80"
+	);
+
+	let (wm_path, flag, filter) = build_video_filters(opts, &gif_mid);
+
+	if flag == "-filter_complex" {
+		// Replace the [out] terminal with the palette split.
+		let fc = filter.replace(
+			"[out]",
+			"[wm];[wm]split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
+		);
+		(wm_path, fc)
+	} else {
+		// Simple vf: append palette split.
+		let vf = if filter.is_empty() {
+			"split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse".to_string()
+		} else {
+			format!("{filter},split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse")
+		};
+		(None, vf)
+	}
+}
+
+// ── FFprobe ───────────────────────────────────────────────────────────────────
+
 /// Run FFprobe on a file and return (duration_secs, width, height).
 pub async fn probe_video(path: &Path) -> Result<(f64, u32, u32)> {
 	let output = Command::new("ffprobe")
@@ -29,30 +140,29 @@ pub async fn probe_video(path: &Path) -> Result<(f64, u32, u32)> {
 		return Err(anyhow!("unexpected ffprobe output: {stdout}"));
 	}
 
-	let width = parts[0].parse::<u32>()?;
-	let height = parts[1].parse::<u32>()?;
+	let width    = parts[0].parse::<u32>()?;
+	let height   = parts[1].parse::<u32>()?;
 	let duration = parts[2].parse::<f64>()?;
 
 	Ok((duration, width, height))
 }
 
+// ── Thumbnail strip ───────────────────────────────────────────────────────────
+
 /// Generate a horizontal tile sprite for the timeline.
-/// Capped at MAX_STRIP_FRAMES frames regardless of video length, so a 2-hour
-/// video doesn't produce a 7200-frame FFmpeg job.
+/// Capped at MAX_STRIP_FRAMES frames regardless of video length.
 pub async fn generate_thumbnail_strip(input: &Path, output: &Path, duration: f64) -> Result<()> {
 	const MAX_STRIP_FRAMES: u32 = 120;
 
 	let total_secs = duration.floor() as u32;
 	let n_frames = total_secs.min(MAX_STRIP_FRAMES).max(1);
-	// Choose an interval so we always get at most MAX_STRIP_FRAMES frames.
 	let interval = (total_secs as f64 / n_frames as f64).max(1.0);
 	let fps = format!("1/{}", interval.round() as u32);
 
-	// Center-crop each frame to 160×80 so the sprite height always matches the
-	// timeline container exactly — no vertical distortion regardless of video
-	// aspect ratio. force_original_aspect_ratio=increase scales up to at least
-	// 160×80, then crop takes the center slice.
-	let vf = format!("fps={fps},scale=160:80:force_original_aspect_ratio=increase,crop=160:80,tile={n_frames}x1");
+	// Center-crop each frame to 160×80 so the sprite height is always constant.
+	let vf = format!(
+		"fps={fps},scale=160:80:force_original_aspect_ratio=increase,crop=160:80,tile={n_frames}x1"
+	);
 
 	let status = Command::new("ffmpeg")
 		.args(["-y", "-i"])
@@ -72,13 +182,36 @@ pub async fn generate_thumbnail_strip(input: &Path, output: &Path, duration: f64
 	Ok(())
 }
 
+// ── Frame extraction ──────────────────────────────────────────────────────────
+
 /// Extract a single frame at `timestamp` seconds and write it as PNG to `output`.
-pub async fn extract_frame(input: &Path, timestamp: f64, output: &Path) -> Result<()> {
-	let status = Command::new("ffmpeg")
-		.args(["-y", "-ss", &format!("{timestamp:.6}"), "-i"])
-		.arg(input)
-		.args(["-vframes", "1", "-f", "image2", "-vcodec", "png"])
-		.arg(output)
+pub async fn extract_frame(
+	input: &Path,
+	timestamp: f64,
+	output: &Path,
+	opts: &ProcessingOptions,
+) -> Result<()> {
+	let (wm_path, flag, filter) = build_video_filters(opts, "");
+
+	let mut cmd = Command::new("ffmpeg");
+	cmd.args(["-y", "-ss", &format!("{timestamp:.6}"), "-i"]);
+	cmd.arg(input);
+
+	if let Some(ref p) = wm_path {
+		cmd.arg("-i").arg(p);
+	}
+
+	if !filter.is_empty() {
+		cmd.args([flag, &filter]);
+		if flag == "-filter_complex" {
+			cmd.args(["-map", "[out]"]);
+		}
+	}
+
+	cmd.args(["-vframes", "1", "-f", "image2", "-vcodec", "png"]);
+	cmd.arg(output);
+
+	let status = cmd
 		.stdin(Stdio::null())
 		.stdout(Stdio::null())
 		.stderr(Stdio::null())
@@ -97,26 +230,24 @@ pub async fn extract_frames(
 	input: &Path,
 	timestamps: &[f64],
 	output_dir: &Path,
+	opts: &ProcessingOptions,
 ) -> Result<Vec<(f64, std::path::PathBuf)>> {
 	let mut results = Vec::with_capacity(timestamps.len());
 
 	for &ts in timestamps {
 		let filename = format!("frame_{ts:.3}.png");
 		let out_path = output_dir.join(&filename);
-		extract_frame(input, ts, &out_path).await?;
+		extract_frame(input, ts, &out_path, opts).await?;
 		results.push((ts, out_path));
 	}
 
 	Ok(results)
 }
 
-/// Generate an animated GIF from a clip segment using a single-pass embedded
-/// palette for the best possible color quality without temp files.
-///
-/// * `start` — clip start in seconds
-/// * `duration` — clip length in seconds (caller must enforce ≤ 10 s)
-/// * `width` — output width in pixels; height is proportional to source
-/// * `fps` — output frame rate
+// ── GIF generation ────────────────────────────────────────────────────────────
+
+/// Generate an animated GIF from a clip segment.
+/// Uses a single-pass embedded palette for best quality.
 pub async fn generate_gif(
 	input: &Path,
 	start: f64,
@@ -124,23 +255,32 @@ pub async fn generate_gif(
 	width: u32,
 	fps: u32,
 	output: &Path,
+	opts: &ProcessingOptions,
 ) -> Result<()> {
-	// Single-pass with split palette: generates palette from actual frames and
-	// uses it — far better quality than the default 256-color quantisation.
-	let vf = format!(
-		"fps={fps},scale={width}:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse"
-	);
+	let fps_str = fps.to_string();
+	let (wm_path, filter_str) = build_gif_filters(opts, &fps_str, width);
 
-	let status = Command::new("ffmpeg")
-		.args([
-			"-y",
-			"-ss", &format!("{start:.6}"),
-			"-t",  &format!("{duration:.6}"),
-			"-i",
-		])
-		.arg(input)
-		.args(["-vf", &vf])
-		.arg(output)
+	let has_wm_image = wm_path.is_some();
+
+	let mut cmd = Command::new("ffmpeg");
+	cmd.args([
+		"-y",
+		"-ss", &format!("{start:.6}"),
+		"-t",  &format!("{duration:.6}"),
+		"-i",
+	]);
+	cmd.arg(input);
+
+	if let Some(ref p) = wm_path {
+		cmd.arg("-i").arg(p);
+	}
+
+	let flag = if has_wm_image { "-filter_complex" } else { "-vf" };
+	cmd.args([flag, &filter_str]);
+
+	cmd.arg(output);
+
+	let status = cmd
 		.stdin(Stdio::null())
 		.stdout(Stdio::null())
 		.stderr(Stdio::null())
@@ -163,5 +303,31 @@ mod tests {
 		let result = probe_video(Path::new("/tmp/does_not_exist.mp4")).await;
 		assert!(result.is_err());
 	}
-}
 
+	#[test]
+	fn build_video_filters_empty_opts() {
+		let opts = ProcessingOptions::default();
+		let (wm, flag, filter) = build_video_filters(&opts, "");
+		assert!(wm.is_none());
+		assert_eq!(flag, "-vf");
+		assert!(filter.is_empty());
+	}
+
+	#[test]
+	fn build_video_filters_max_width() {
+		let opts = ProcessingOptions { max_width: Some(1280), ..Default::default() };
+		let (_, _, filter) = build_video_filters(&opts, "");
+		assert!(filter.contains("scale="));
+		assert!(filter.contains("1280"));
+	}
+
+	#[test]
+	fn build_gif_filters_no_watermark() {
+		let opts = ProcessingOptions::default();
+		let (wm, filter) = build_gif_filters(&opts, "1/2", 640);
+		assert!(wm.is_none());
+		assert!(filter.contains("fps=1/2"));
+		assert!(filter.contains("palettegen"));
+		assert!(filter.contains("paletteuse"));
+	}
+}
