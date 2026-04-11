@@ -110,6 +110,50 @@ pub async fn extract_frames(
 	Ok(results)
 }
 
+/// Generate an animated GIF from a clip segment using a single-pass embedded
+/// palette for the best possible color quality without temp files.
+///
+/// * `start` — clip start in seconds
+/// * `duration` — clip length in seconds (caller must enforce ≤ 10 s)
+/// * `width` — output width in pixels; height is proportional to source
+/// * `fps` — output frame rate
+pub async fn generate_gif(
+	input: &Path,
+	start: f64,
+	duration: f64,
+	width: u32,
+	fps: u32,
+	output: &Path,
+) -> Result<()> {
+	// Single-pass with split palette: generates palette from actual frames and
+	// uses it — far better quality than the default 256-color quantisation.
+	let vf = format!(
+		"fps={fps},scale={width}:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse"
+	);
+
+	let status = Command::new("ffmpeg")
+		.args([
+			"-y",
+			"-ss", &format!("{start:.6}"),
+			"-t",  &format!("{duration:.6}"),
+			"-i",
+		])
+		.arg(input)
+		.args(["-vf", &vf])
+		.arg(output)
+		.stdin(Stdio::null())
+		.stdout(Stdio::null())
+		.stderr(Stdio::null())
+		.status()
+		.await?;
+
+	if !status.success() {
+		return Err(anyhow!("ffmpeg gif generation failed"));
+	}
+
+	Ok(())
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;

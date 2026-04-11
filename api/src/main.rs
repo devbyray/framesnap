@@ -99,6 +99,10 @@ async fn main() -> std::io::Result<()> {
 				web::post().to(handlers::export::export),
 			)
 			.route(
+				"/api/gif/{session_id}",
+				web::post().to(handlers::gif::create_gif),
+			)
+			.route(
 				"/api/session/{session_id}",
 				web::delete().to(handlers::cleanup::delete_session),
 			)

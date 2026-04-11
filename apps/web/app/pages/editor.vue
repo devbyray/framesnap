@@ -5,7 +5,6 @@ const config = useRuntimeConfig()
 
 const sessionId = computed(() => route.query.session as string | undefined)
 
-// Redirect back if no session param
 onMounted(() => {
 	if (!sessionId.value) router.replace('/')
 	document.addEventListener('keydown', onGlobalKeyDown)
@@ -15,14 +14,23 @@ onUnmounted(() => {
 	document.removeEventListener('keydown', onGlobalKeyDown)
 })
 
+// ---- Mode toggle ----
+type EditorMode = 'photo' | 'gif'
+const mode = ref<EditorMode>('photo')
+
+function switchMode(m: EditorMode): void {
+	mode.value = m
+}
+
+// ---- Composables ----
 const { markers, addMarker, removeMarker } = useMarkers()
 const { currentTime, thumbnailStripUrl, isFetchingStrip, previewFrameUrl, isFetchingFrame, setCurrentTime, loadThumbnailStrip, loadFramePreview } = useTimeline()
 const { isExporting, exportError, exportFrames } = useExport()
+const { gifRange, quality, isGenerating, gifUrl, error: gifError, rangeDuration, setRange, clearRange, setQuality, generateGif } = useGif()
 
-// Video meta from query (populated by upload page via session store)
+// ---- Video ----
 const duration = ref(0)
 
-// Object URL for the video — fetched straight from the API temp file via the streaming approach
 const videoSrc = computed(() =>
 	sessionId.value ? `${config.public.apiBase}/api/stream/${sessionId.value}` : ''
 )
@@ -65,6 +73,20 @@ async function onExport(): Promise<void> {
 	if (!sessionId.value) return
 	await exportFrames(sessionId.value, markers.value.map((m) => m.time))
 }
+
+// ---- GIF ----
+function onGifRangeStart(v: number): void {
+	setRange(v, gifRange.value?.end ?? Math.min(duration.value, v + 5))
+}
+
+function onGifRangeEnd(v: number): void {
+	setRange(gifRange.value?.start ?? Math.max(0, v - 5), v)
+}
+
+async function onGenerateGif(): Promise<void> {
+	if (!sessionId.value) return
+	await generateGif(sessionId.value)
+}
 </script>
 
 <template>
@@ -78,7 +100,24 @@ async function onExport(): Promise<void> {
 				Upload another video
 			</NuxtLink>
 			<h1 class="text-lg font-semibold">Framesnap</h1>
-			<div class="w-32" /><!-- spacer -->
+
+			<!-- Mode toggle -->
+			<div class="flex items-center gap-1 bg-[var(--color-surface-overlay)] rounded-lg p-1 border border-[var(--color-border)]">
+				<button
+					class="px-3 py-1.5 rounded text-sm font-medium transition-colors"
+					:class="mode === 'photo' ? 'bg-[var(--color-accent)] text-white' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]'"
+					@click="switchMode('photo')"
+				>
+					📷 Photos
+				</button>
+				<button
+					class="px-3 py-1.5 rounded text-sm font-medium transition-colors"
+					:class="mode === 'gif' ? 'bg-teal-600 text-white' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]'"
+					@click="switchMode('gif')"
+				>
+					🎞 GIF
+				</button>
+			</div>
 		</header>
 
 		<!-- Main editor grid -->
@@ -98,12 +137,25 @@ async function onExport(): Promise<void> {
 					:markers="markers"
 					:thumbnail-strip-url="thumbnailStripUrl"
 					:is-fetching-strip="isFetchingStrip"
+					:gif-mode="mode === 'gif'"
+					:gif-start="gifRange?.start ?? null"
+					:gif-end="gifRange?.end ?? null"
 					@seek="onSeek"
 					@add-marker="onAddMarker"
 				/>
 
-				<!-- Frame preview -->
-				<div v-if="previewFrameUrl || isFetchingFrame" class="flex flex-col gap-2">
+				<!-- GIF range selector (GIF mode only) -->
+				<GifRangeSelector
+					v-if="mode === 'gif'"
+					:duration="duration"
+					:start="gifRange?.start ?? null"
+					:end="gifRange?.end ?? null"
+					@update:start="onGifRangeStart"
+					@update:end="onGifRangeEnd"
+				/>
+
+				<!-- Frame preview (photo mode only) -->
+				<div v-if="mode === 'photo' && (previewFrameUrl || isFetchingFrame)" class="flex flex-col gap-2">
 					<p class="text-xs text-[var(--color-text-muted)]">Frame preview</p>
 					<div class="rounded-lg overflow-hidden border border-[var(--color-border)] bg-black max-h-48 flex items-center justify-center">
 						<img v-if="previewFrameUrl && !isFetchingFrame" :src="previewFrameUrl" class="max-h-48 object-contain" alt="Frame preview" />
@@ -115,23 +167,51 @@ async function onExport(): Promise<void> {
 				</div>
 			</div>
 
-			<!-- Right: markers + export -->
+			<!-- Right: context-sensitive sidebar -->
 			<aside class="flex flex-col gap-6">
-				<MarkerList
-					:markers="markers"
-					@seek="(t) => onSeek(t)"
-					@remove="removeMarker"
-				/>
+				<!-- Photo mode sidebar -->
+				<template v-if="mode === 'photo'">
+					<MarkerList
+						:markers="markers"
+						@seek="(t) => onSeek(t)"
+						@remove="removeMarker"
+					/>
+					<div class="border-t border-[var(--color-border)]" />
+					<ExportPanel
+						:marker-count="markers.length"
+						:is-exporting="isExporting"
+						:export-error="exportError"
+						@export="onExport"
+					/>
+				</template>
 
-				<div class="border-t border-[var(--color-border)]" />
-
-				<ExportPanel
-					:marker-count="markers.length"
-					:is-exporting="isExporting"
-					:export-error="exportError"
-					@export="onExport"
-				/>
+				<!-- GIF mode sidebar -->
+				<template v-else>
+					<div>
+						<p class="text-sm font-medium text-[var(--color-text-primary)] mb-1">Animated GIF</p>
+						<p class="text-xs text-[var(--color-text-muted)]">Select up to 10 seconds on the timeline below</p>
+					</div>
+					<div class="border-t border-[var(--color-border)]" />
+					<GifControls
+						:quality="quality"
+						:is-generating="isGenerating"
+						:gif-url="gifUrl"
+						:error="gifError"
+						:range-selected="gifRange !== null"
+						:range-duration="rangeDuration"
+						@update:quality="setQuality"
+						@generate="onGenerateGif"
+					/>
+					<button
+						v-if="gifRange !== null"
+						class="text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] transition-colors text-left"
+						@click="clearRange"
+					>
+						✕ Clear selection
+					</button>
+				</template>
 			</aside>
 		</div>
 	</main>
 </template>
+

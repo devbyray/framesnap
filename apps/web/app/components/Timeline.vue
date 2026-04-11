@@ -7,6 +7,9 @@ const props = defineProps<{
 	markers: Marker[]
 	thumbnailStripUrl: string | null
 	isFetchingStrip: boolean
+	gifMode?: boolean
+	gifStart?: number | null
+	gifEnd?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -37,6 +40,14 @@ function onKeyDown(e: KeyboardEvent): void {
 const scrubberLeft = computed(() =>
 	props.duration > 0 ? (props.currentTime / props.duration) * 100 : 0
 )
+
+/** GIF selection overlay geometry. */
+const gifSelectionStyle = computed(() => {
+	if (!props.gifMode || props.gifStart == null || props.gifEnd == null) return null
+	const left = props.duration > 0 ? (props.gifStart / props.duration) * 100 : 0
+	const right = props.duration > 0 ? (props.gifEnd / props.duration) * 100 : 0
+	return { left: `${left}%`, width: `${right - left}%` }
+})
 
 /** Position of a marker as a percentage. */
 function markerLeft(time: number): number {
@@ -85,6 +96,17 @@ function formatTime(t: number): string {
 				</svg>
 				<span class="text-xs text-[var(--color-text-muted)]">Generating timeline…</span>
 			</div>
+
+			<!-- GIF mode selection overlay -->
+			<template v-if="gifMode && gifSelectionStyle">
+				<!-- dark mask outside selection -->
+				<div class="absolute inset-0 bg-black/50 pointer-events-none z-20" />
+				<!-- teal highlight inside selection -->
+				<div
+					class="absolute top-0 bottom-0 bg-teal-400/20 border-x-2 border-teal-400/70 pointer-events-none z-20"
+					:style="gifSelectionStyle"
+				/>
+			</template>
 			<!-- Scrubber -->
 			<div
 				class="absolute top-0 bottom-0 w-0.5 bg-white opacity-90 pointer-events-none z-10"
