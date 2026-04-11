@@ -146,8 +146,8 @@ async function onGenerateGif(): Promise<void> {
 						@loaded="onVideoLoaded"
 					/>
 					<CropOverlay
-						v-if="imageOptions.value.cropEnabled.value"
-						v-model="imageOptions.value.crop.value"
+						v-if="imageOptions.cropEnabled.value"
+						v-model="imageOptions.crop.value"
 						:video-width="videoNaturalWidth"
 						:video-height="videoNaturalHeight"
 					/>
@@ -234,7 +234,7 @@ async function onGenerateGif(): Promise<void> {
 				<div class="border-t border-[var(--color-border)]" />
 				<div>
 					<p class="text-sm font-semibold text-[var(--color-text-primary)] mb-3">Output Options</p>
-					<ImageOptionsPanel :options="imageOptions.value" :session-id="sessionId ?? null" />
+					<ImageOptionsPanel :options="imageOptions" :session-id="sessionId ?? null" />
 				</div>
 			</aside>
 		</div>
