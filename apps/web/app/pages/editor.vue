@@ -28,6 +28,20 @@ onUnmounted(() => {
 	document.removeEventListener('keydown', onGlobalKeyDown)
 })
 
+// ---- Mode toggle ----
+type EditorMode = 'photo' | 'gif'
+const mode = ref<EditorMode>('photo')
+
+function switchMode(m: EditorMode): void {
+	mode.value = m
+}
+
+// ---- Composables ----
+const { markers, addMarker, removeMarker } = useMarkers()
+const { currentTime, thumbnailStripUrl, isFetchingStrip, previewFrameUrl, isFetchingFrame, setCurrentTime, loadThumbnailStrip, loadFramePreview } = useTimeline()
+const { isExporting, exportError, exportFrames } = useExport()
+const { gifRange, quality, isGenerating, gifUrl, error: gifError, rangeDuration, setRange, clearRange, setQuality, generateGif } = useGif()
+
 // ---- Video ----
 const duration = ref(0)
 const videoNaturalWidth = ref(1920)

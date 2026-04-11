@@ -330,4 +330,126 @@ mod tests {
 		assert!(filter.contains("palettegen"));
 		assert!(filter.contains("paletteuse"));
 	}
+
+	#[test]
+	fn build_video_filters_with_crop() {
+		use crate::models::processing::CropRect;
+		let opts = ProcessingOptions {
+			crop: Some(CropRect { x: 0.1, y: 0.2, width: 0.7, height: 0.6 }),
+			..Default::default()
+		};
+		let (_, _, filter) = build_video_filters(&opts, "");
+		assert!(filter.contains("crop="));
+		assert!(filter.contains("iw*0.7"));
+		assert!(filter.contains("ih*0.6"));
+	}
+
+	#[test]
+	fn build_video_filters_crop_full_frame_is_skipped() {
+		use crate::models::processing::CropRect;
+		let opts = ProcessingOptions {
+			crop: Some(CropRect { x: 0.0, y: 0.0, width: 1.0, height: 1.0 }),
+			..Default::default()
+		};
+		let (_, _, filter) = build_video_filters(&opts, "");
+		// Full-frame crop is not meaningful, so no crop filter
+		assert!(!filter.contains("crop="));
+	}
+
+	#[test]
+	fn build_video_filters_text_watermark() {
+		use crate::models::processing::{WatermarkOptions, WatermarkPosition, WatermarkType};
+		let opts = ProcessingOptions {
+			watermark: Some(WatermarkOptions {
+				enabled: true,
+				wm_type: WatermarkType::Text,
+				text: Some("© Framesnap".to_string()),
+				color: Some("yellow".to_string()),
+				font_size: Some(32),
+				position: WatermarkPosition::BottomRight,
+				image_path: None,
+			}),
+			..Default::default()
+		};
+		let (extra, flag, filter) = build_video_filters(&opts, "");
+		assert!(extra.is_none());
+		assert_eq!(flag, "-vf");
+		assert!(filter.contains("drawtext="));
+		assert!(filter.contains("© Framesnap"));
+		assert!(filter.contains("fontcolor=yellow"));
+		assert!(filter.contains("fontsize=32"));
+	}
+
+	#[test]
+	fn build_video_filters_disabled_watermark_is_skipped() {
+		use crate::models::processing::{WatermarkOptions, WatermarkPosition, WatermarkType};
+		let opts = ProcessingOptions {
+			watermark: Some(WatermarkOptions {
+				enabled: false,
+				wm_type: WatermarkType::Text,
+				text: Some("should not appear".to_string()),
+				color: None,
+				font_size: None,
+				position: WatermarkPosition::BottomRight,
+				image_path: None,
+			}),
+			..Default::default()
+		};
+		let (_, _, filter) = build_video_filters(&opts, "");
+		assert!(!filter.contains("drawtext="));
+	}
+
+	#[test]
+	fn build_video_filters_image_watermark() {
+		use crate::models::processing::{WatermarkOptions, WatermarkPosition, WatermarkType};
+		use std::path::PathBuf;
+		let opts = ProcessingOptions {
+			watermark: Some(WatermarkOptions {
+				enabled: true,
+				wm_type: WatermarkType::Image,
+				text: None,
+				color: None,
+				font_size: None,
+				position: WatermarkPosition::BottomRight,
+				image_path: Some(PathBuf::from("/tmp/wm.png")),
+			}),
+			..Default::default()
+		};
+		let (extra, flag, filter) = build_video_filters(&opts, "");
+		assert!(extra.is_some());
+		assert_eq!(flag, "-filter_complex");
+		assert!(filter.contains("overlay="));
+	}
+
+	#[test]
+	fn build_video_filters_image_watermark_no_path_falls_back() {
+		use crate::models::processing::{WatermarkOptions, WatermarkPosition, WatermarkType};
+		let opts = ProcessingOptions {
+			watermark: Some(WatermarkOptions {
+				enabled: true,
+				wm_type: WatermarkType::Image,
+				text: None,
+				color: None,
+				font_size: None,
+				position: WatermarkPosition::TopLeft,
+				image_path: None, // no path resolved
+			}),
+			..Default::default()
+		};
+		let (extra, flag, _filter) = build_video_filters(&opts, "");
+		assert!(extra.is_none());
+		assert_eq!(flag, "-vf");
+	}
+
+	#[test]
+	fn build_gif_filters_with_max_width() {
+		let opts = ProcessingOptions {
+			max_width: Some(480),
+			..Default::default()
+		};
+		let (_, filter) = build_gif_filters(&opts, "10", 320);
+		assert!(filter.contains("fps=10"));
+		assert!(filter.contains("scale=320:"));
+		assert!(filter.contains("palettegen"));
+	}
 }

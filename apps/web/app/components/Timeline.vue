@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { MAX_GIF_DURATION } from '~/composables/useGif'
 import type { Marker } from '~/composables/useMarkers'
 

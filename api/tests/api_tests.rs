@@ -1,6 +1,7 @@
 /// Integration tests for the video-to-photo API handlers.
 /// These use actix-web's test utilities to exercise each route.
 use actix_web::{test, web, App};
+use serial_test::serial;
 use video_to_photo_api::handlers;
 use video_to_photo_api::models::session::new_session_store;
 
@@ -133,4 +134,178 @@ async fn delete_unknown_session_returns_not_found() {
 
 	let resp = test::call_service(&app, req).await;
 	assert_eq!(resp.status(), 404);
+}
+
+// ── Settings handler tests ────────────────────────────────────────────────────
+
+#[actix_web::test]
+#[serial]
+async fn settings_returns_ok_with_no_env_vars() {
+	unsafe {
+		std::env::remove_var("FRAMESNAP_WATERMARK_TEXT");
+		std::env::remove_var("FRAMESNAP_WATERMARK_IMAGE_PATH");
+		std::env::remove_var("FRAMESNAP_WATERMARK_LOCKED");
+	}
+
+	let sessions = new_session_store();
+	let app = test::init_service(
+		App::new()
+			.app_data(web::Data::new(sessions))
+			.route("/api/settings", web::get().to(handlers::settings::get_settings)),
+	)
+	.await;
+
+	let req = test::TestRequest::get().uri("/api/settings").to_request();
+	let resp = test::call_service(&app, req).await;
+	assert!(resp.status().is_success());
+
+	let body: serde_json::Value = test::read_body_json(resp).await;
+	assert_eq!(body["watermarkLocked"], false);
+	assert!(body["defaultWatermark"].is_null());
+}
+
+#[actix_web::test]
+#[serial]
+async fn settings_returns_default_watermark_when_env_set() {
+	unsafe {
+		std::env::set_var("FRAMESNAP_WATERMARK_TEXT", "Test Watermark");
+		std::env::set_var("FRAMESNAP_WATERMARK_COLOR", "yellow");
+		std::env::remove_var("FRAMESNAP_WATERMARK_LOCKED");
+	}
+
+	let sessions = new_session_store();
+	let app = test::init_service(
+		App::new()
+			.app_data(web::Data::new(sessions))
+			.route("/api/settings", web::get().to(handlers::settings::get_settings)),
+	)
+	.await;
+
+	let req = test::TestRequest::get().uri("/api/settings").to_request();
+	let resp = test::call_service(&app, req).await;
+	assert!(resp.status().is_success());
+
+	let body: serde_json::Value = test::read_body_json(resp).await;
+	assert!(!body["defaultWatermark"].is_null());
+	assert_eq!(body["defaultWatermark"]["text"], "Test Watermark");
+	assert_eq!(body["defaultWatermark"]["type"], "text");
+
+	unsafe {
+		std::env::remove_var("FRAMESNAP_WATERMARK_TEXT");
+		std::env::remove_var("FRAMESNAP_WATERMARK_COLOR");
+	}
+}
+
+#[actix_web::test]
+#[serial]
+async fn settings_locked_when_env_set() {
+	unsafe { std::env::set_var("FRAMESNAP_WATERMARK_LOCKED", "true") };
+
+	let sessions = new_session_store();
+	let app = test::init_service(
+		App::new()
+			.app_data(web::Data::new(sessions))
+			.route("/api/settings", web::get().to(handlers::settings::get_settings)),
+	)
+	.await;
+
+	let req = test::TestRequest::get().uri("/api/settings").to_request();
+	let resp = test::call_service(&app, req).await;
+	let body: serde_json::Value = test::read_body_json(resp).await;
+	assert_eq!(body["watermarkLocked"], true);
+
+	unsafe { std::env::remove_var("FRAMESNAP_WATERMARK_LOCKED") };
+}
+
+// ── Watermark upload tests ────────────────────────────────────────────────────
+
+#[actix_web::test]
+async fn watermark_upload_unknown_session_returns_not_found() {
+	let sessions = new_session_store();
+	let app = test::init_service(
+		App::new()
+			.app_data(web::Data::new(sessions))
+			.route(
+				"/api/session/{session_id}/watermark",
+				web::post().to(handlers::watermark::upload_watermark),
+			),
+	)
+	.await;
+
+	let req = test::TestRequest::post()
+		.uri("/api/session/no-such-session/watermark")
+		.insert_header(("content-type", "multipart/form-data; boundary=----b"))
+		.set_payload("------b--")
+		.to_request();
+
+	// Without a valid session the handler should not panic — 4xx expected
+	let resp = test::call_service(&app, req).await;
+	assert!(resp.status().is_client_error(), "Expected 4xx, got {}", resp.status());
+}
+
+// ── GIF handler tests ─────────────────────────────────────────────────────────
+
+#[actix_web::test]
+async fn gif_unknown_session_returns_not_found() {
+	let sessions = new_session_store();
+	let app = test::init_service(
+		App::new()
+			.app_data(web::Data::new(sessions))
+			.route(
+				"/api/gif/{session_id}",
+				web::post().to(handlers::gif::create_gif),
+			),
+	)
+	.await;
+
+	let req = test::TestRequest::post()
+		.uri("/api/gif/nonexistent-session")
+		.set_json(serde_json::json!({
+			"start": 0.0,
+			"end": 5.0,
+			"quality": "medium",
+			"processing": {}
+		}))
+		.to_request();
+
+	let resp = test::call_service(&app, req).await;
+	assert_eq!(resp.status(), 404);
+}
+
+// ── Processing options serialisation tests ────────────────────────────────────
+
+#[actix_web::test]
+async fn processing_options_deserialise_from_json() {
+	let json = serde_json::json!({
+		"crop": { "x": 0.1, "y": 0.1, "width": 0.8, "height": 0.8 },
+		"maxWidth": 1280,
+		"watermark": {
+			"enabled": true,
+			"type": "text",
+			"text": "Test",
+			"color": "#fff",
+			"fontSize": 24,
+			"position": "bottom-right"
+		}
+	});
+
+	let opts: video_to_photo_api::models::processing::ProcessingOptions =
+		serde_json::from_value(json).expect("should deserialise");
+
+	let crop = opts.crop.unwrap();
+	assert!((crop.width - 0.8).abs() < 1e-9);
+	assert_eq!(opts.max_width, Some(1280));
+	let wm = opts.watermark.unwrap();
+	assert!(wm.enabled);
+	assert_eq!(wm.text.as_deref(), Some("Test"));
+}
+
+#[actix_web::test]
+async fn processing_options_empty_json_gives_defaults() {
+	let json = serde_json::json!({});
+	let opts: video_to_photo_api::models::processing::ProcessingOptions =
+		serde_json::from_value(json).expect("should deserialise");
+	assert!(opts.crop.is_none());
+	assert!(opts.max_width.is_none());
+	assert!(opts.watermark.is_none());
 }
