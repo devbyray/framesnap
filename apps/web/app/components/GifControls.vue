@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { GIF_QUALITY_PRESETS } from '~/composables/useGif'
+import { GIF_QUALITY_PRESETS, MAX_GIF_DURATION } from '~/composables/useGif'
 import type { GifQuality } from '~/composables/useGif'
 
 const props = defineProps<{
@@ -9,16 +9,82 @@ const props = defineProps<{
 	error: string | null
 	rangeSelected: boolean
 	rangeDuration: number
+	start: number
+	end: number
+	videoDuration: number
 }>()
 
 const emit = defineEmits<{
 	'update:quality': [value: GifQuality]
+	'update:start': [value: number]
+	'update:end': [value: number]
 	generate: []
 }>()
+
+/** Clamp and emit a new start value from the text input. */
+function onStartInput(e: Event): void {
+	const v = parseFloat((e.target as HTMLInputElement).value)
+	if (isNaN(v)) return
+	const clamped = Math.max(0, Math.min(v, props.end - 0.1))
+	emit('update:start', clamped)
+	// If the new start pushes the range beyond MAX_GIF_DURATION, pull end in.
+	if (props.end - clamped > MAX_GIF_DURATION) {
+		emit('update:end', clamped + MAX_GIF_DURATION)
+	}
+}
+
+/** Clamp and emit a new end value from the text input. */
+function onEndInput(e: Event): void {
+	const v = parseFloat((e.target as HTMLInputElement).value)
+	if (isNaN(v)) return
+	const clamped = Math.min(
+		props.videoDuration,
+		Math.max(v, props.start + 0.1)
+	)
+	// Enforce max duration.
+	const maxEnd = Math.min(clamped, props.start + MAX_GIF_DURATION)
+	emit('update:end', maxEnd)
+}
 </script>
 
 <template>
 	<div class="flex flex-col gap-4">
+		<!-- Start / End time inputs -->
+		<div v-if="rangeSelected">
+			<p class="text-xs font-medium text-[var(--color-text-secondary)] mb-2">Range</p>
+			<div class="grid grid-cols-2 gap-2">
+				<label class="flex flex-col gap-1">
+					<span class="text-[10px] text-[var(--color-text-muted)] uppercase tracking-wide">Start (s)</span>
+					<input
+						type="number"
+						:value="start.toFixed(2)"
+						:min="0"
+						:max="end - 0.1"
+						step="0.1"
+						class="w-full px-2 py-1.5 rounded-lg bg-[var(--color-surface-overlay)] border border-[var(--color-border)] text-sm text-[var(--color-text-primary)] focus:outline-none focus:border-teal-500"
+						@change="onStartInput"
+					/>
+				</label>
+				<label class="flex flex-col gap-1">
+					<span class="text-[10px] text-[var(--color-text-muted)] uppercase tracking-wide">End (s)</span>
+					<input
+						type="number"
+						:value="end.toFixed(2)"
+						:min="start + 0.1"
+						:max="Math.min(videoDuration, start + MAX_GIF_DURATION)"
+						step="0.1"
+						class="w-full px-2 py-1.5 rounded-lg bg-[var(--color-surface-overlay)] border border-[var(--color-border)] text-sm text-[var(--color-text-primary)] focus:outline-none focus:border-teal-500"
+						@change="onEndInput"
+					/>
+				</label>
+			</div>
+			<p class="text-[10px] text-[var(--color-text-muted)] mt-1">
+				Duration: <span class="font-medium" :class="rangeDuration >= MAX_GIF_DURATION - 0.05 ? 'text-amber-400' : 'text-teal-400'">{{ rangeDuration.toFixed(1) }}s</span>
+				<span class="opacity-60"> / max {{ MAX_GIF_DURATION }}s</span>
+			</p>
+		</div>
+
+		<!-- Quality -->
 		<div>
 			<p class="text-xs font-medium text-[var(--color-text-secondary)] mb-2">Quality</p>
 			<div class="flex flex-col gap-1.5">
@@ -37,14 +103,6 @@ const emit = defineEmits<{
 					<span class="text-xs opacity-75">{{ preset.description }}</span>
 				</button>
 			</div>
-		</div>
-
-		<!-- Range info -->
-		<div
-			v-if="rangeSelected"
-			class="text-xs text-[var(--color-text-muted)] bg-[var(--color-surface-overlay)] rounded-lg px-3 py-2"
-		>
-			Selected: <span class="text-[var(--color-text-secondary)] font-medium">{{ rangeDuration.toFixed(1) }}s</span>
 		</div>
 
 		<!-- Generate button -->
@@ -84,7 +142,8 @@ const emit = defineEmits<{
 		</div>
 
 		<p v-if="!rangeSelected" class="text-xs text-[var(--color-text-muted)] text-center">
-			Select a range on the timeline (max 10s)
+			Click the timeline to select a range (max 10s)
 		</p>
 	</div>
 </template>
+

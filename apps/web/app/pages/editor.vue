@@ -191,7 +191,12 @@ async function onGenerateGif(): Promise<void> {
 						:error="gifError"
 						:range-selected="gifRange !== null"
 						:range-duration="rangeDuration"
+						:start="gifRange?.start ?? 0"
+						:end="gifRange?.end ?? 0"
+						:video-duration="duration"
 						@update:quality="setQuality"
+						@update:start="(v) => setRange(v, gifRange?.end ?? 0)"
+						@update:end="(v) => setRange(gifRange?.start ?? 0, v)"
 						@generate="onGenerateGif"
 					/>
 					<button
