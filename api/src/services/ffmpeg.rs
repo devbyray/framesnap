@@ -87,10 +87,9 @@ pub fn build_gif_filters(
 	fps: &str,
 	gif_width: u32,
 ) -> (Option<std::path::PathBuf>, String) {
-	// The GIF-specific base: fps + lanczos scale to gif_width × 80, center crop.
-	let gif_mid = format!(
-		"fps={fps},scale={gif_width}:80:force_original_aspect_ratio=increase,crop={gif_width}:80"
-	);
+	// The GIF-specific base: fps + lanczos scale to gif_width, preserving aspect ratio.
+	// Use min(iw, gif_width) to avoid upscaling. -2 ensures even height (good practice).
+	let gif_mid = format!("fps={fps},scale='min(iw,{gif_width})':-2:flags=lanczos");
 
 	let (wm_path, flag, filter) = build_video_filters(opts, &gif_mid);
 
@@ -327,8 +326,12 @@ mod tests {
 		let (wm, filter) = build_gif_filters(&opts, "1/2", 640);
 		assert!(wm.is_none());
 		assert!(filter.contains("fps=1/2"));
+		assert!(filter.contains("scale="));
+		assert!(filter.contains("640"));
 		assert!(filter.contains("palettegen"));
 		assert!(filter.contains("paletteuse"));
+		// Must NOT force a fixed 80px height
+		assert!(!filter.contains(":80"));
 	}
 
 	#[test]
@@ -449,7 +452,10 @@ mod tests {
 		};
 		let (_, filter) = build_gif_filters(&opts, "10", 320);
 		assert!(filter.contains("fps=10"));
-		assert!(filter.contains("scale=320:"));
+		assert!(filter.contains("scale="));
+		assert!(filter.contains("320"));
 		assert!(filter.contains("palettegen"));
+		// aspect ratio must be preserved (no fixed height)
+		assert!(!filter.contains(":80"));
 	}
 }
