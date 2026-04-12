@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import type { WatermarkPosition, CropRect } from '~/composables/useImageOptions'
 
 const props = defineProps<{
@@ -24,27 +24,37 @@ const props = defineProps<{
 
 const m = computed(() => props.margin ?? 10)
 
-/** Tracks the display width of the overlay container (updated via ResizeObserver). */
+/**
+ * Tracks the display width of the overlay container (updated via ResizeObserver).
+ * Initialised to 0; the watch below sets it as soon as containerRef becomes non-null.
+ * Using watch instead of onMounted because containerRef lives inside v-if="enabled" —
+ * it's null at component mount when the watermark is disabled, so onMounted can't observe it.
+ */
 const containerDisplayWidth = ref(0)
 const containerRef = ref<HTMLElement | null>(null)
 let ro: ResizeObserver | null = null
 
-onMounted(() => {
-	if (!containerRef.value) return
-	ro = new ResizeObserver((entries) => {
-		containerDisplayWidth.value = entries[0]?.contentRect.width ?? 0
-	})
-	ro.observe(containerRef.value)
-	containerDisplayWidth.value = containerRef.value.clientWidth
-})
+watch(containerRef, (el) => {
+	ro?.disconnect()
+	ro = null
+	if (el) {
+		ro = new ResizeObserver((entries) => {
+			containerDisplayWidth.value = entries[0]?.contentRect.width ?? 0
+		})
+		ro.observe(el)
+		containerDisplayWidth.value = el.clientWidth
+	} else {
+		containerDisplayWidth.value = 0
+	}
+}, { immediate: true })
 
 onUnmounted(() => {
 	ro?.disconnect()
 })
 
 /**
- * Scale factor: converts video-pixel font size to display-pixel font size.
- * Falls back to 1 until the ResizeObserver fires.
+ * Scale factor: converts video-pixel values to display-pixel values.
+ * Falls back to 1 until containerRef is observed.
  */
 const scaleFactor = computed(() => {
 	if (!containerDisplayWidth.value || !props.videoNaturalWidth) return 1
@@ -55,6 +65,16 @@ const scaledFontSize = computed(() => Math.max(8, props.fontSize * scaleFactor.v
 
 /** Scale the margin (video pixels) to display pixels too. */
 const scaledMargin = computed(() => `${Math.round(m.value * scaleFactor.value)}px`)
+
+/**
+ * Explicit pixel width for the PNG watermark image.
+ * Using a computed px value avoids CSS % circular-dependency issues inside
+ * shrink-to-fit absolutely-positioned containers.
+ */
+const imagePxWidth = computed(() => {
+	if (!containerDisplayWidth.value) return 80
+	return Math.round(containerDisplayWidth.value * (props.imageSize ?? 15) / 100)
+})
 
 /** Position styles using scaled inline CSS. */
 const positionStyle = computed((): Record<string, string> => {
@@ -115,15 +135,15 @@ const clipStyle = computed((): Record<string, string> | null => {
 					}"
 				>{{ text }}</span>
 
-				<!-- Image watermark — width is X% of the container (= video display width),
-			     exactly matching the FFmpeg scale2ref=w='iw*frac' behaviour -->
+				<!-- Image watermark — explicit px width avoids CSS % ambiguity inside
+				     shrink-to-fit abs containers; height: auto preserves natural aspect ratio -->
 				<img
 					v-else-if="type === 'image' && imageUrl"
 					:src="imageUrl"
 					alt="watermark"
-					class="object-contain opacity-85 select-none block"
+					class="opacity-85 select-none block"
 					:style="{
-						width: `${props.imageSize ?? 15}%`,
+						width: `${imagePxWidth}px`,
 						height: 'auto',
 					}"
 				/>
