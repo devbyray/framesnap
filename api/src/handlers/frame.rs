@@ -19,10 +19,10 @@ pub async fn frame(
 	let session_id = path.into_inner();
 	let timestamp = query.t;
 
-	let file_path = {
+	let (file_path, video_width) = {
 		let store = sessions.lock().unwrap();
 		match store.get(&session_id) {
-			Some(s) => s.file_path.clone(),
+			Some(s) => (s.file_path.clone(), s.width),
 			None => return HttpResponse::NotFound().body("Session not found"),
 		}
 	};
@@ -30,7 +30,7 @@ pub async fn frame(
 	let out_path = PathBuf::from("tmp").join(format!("{session_id}_frame_{timestamp:.3}.png"));
 
 	if !out_path.exists() {
-		if let Err(e) = extract_frame(&file_path, timestamp, &out_path, &ProcessingOptions::default()).await {
+		if let Err(e) = extract_frame(&file_path, timestamp, &out_path, &ProcessingOptions::default(), video_width).await {
 			return HttpResponse::InternalServerError()
 				.body(format!("Frame extraction failed: {e}"));
 		}

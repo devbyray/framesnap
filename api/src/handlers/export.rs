@@ -28,10 +28,10 @@ pub async fn export(
 		return actix_web::Either::Left(HttpResponse::BadRequest().body("No timestamps provided"));
 	}
 
-	let file_path = {
+	let (file_path, video_width) = {
 		let store = sessions.lock().unwrap();
 		match store.get(&session_id) {
-			Some(s) => s.file_path.clone(),
+			Some(s) => (s.file_path.clone(), s.width),
 			None => {
 				return actix_web::Either::Left(
 					HttpResponse::NotFound().body("Session not found"),
@@ -44,6 +44,14 @@ pub async fn export(
 	let mut opts = processing;
 	resolve_watermark_image(&session_id, &mut opts);
 
+	// Compute the effective output width (after any max_width clamping) so
+	// the watermark pixel size is calculated against the actual output dimensions.
+	let effective_width = if let Some(mw) = opts.max_width {
+		video_width.min(mw)
+	} else {
+		video_width
+	};
+
 	let frames_dir = PathBuf::from("tmp").join(format!("{session_id}_export"));
 	if let Err(e) = tokio::fs::create_dir_all(&frames_dir).await {
 		return actix_web::Either::Left(
@@ -51,7 +59,7 @@ pub async fn export(
 		);
 	}
 
-	let frames = match extract_frames(&file_path, &timestamps, &frames_dir, &opts).await {
+	let frames = match extract_frames(&file_path, &timestamps, &frames_dir, &opts, effective_width).await {
 		Ok(f) => f,
 		Err(e) => {
 			return actix_web::Either::Left(

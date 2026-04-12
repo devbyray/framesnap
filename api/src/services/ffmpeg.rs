@@ -18,6 +18,7 @@ use crate::models::processing::{ProcessingOptions, WatermarkType};
 pub fn build_video_filters(
 	opts: &ProcessingOptions,
 	mid_filters: &str, // injected between scale and watermark (e.g., "fps=1/2" for GIF)
+	effective_video_width: u32, // output width used to compute watermark px size
 ) -> (Option<std::path::PathBuf>, &'static str, String) {
 	let mut parts: Vec<String> = Vec::new();
 
@@ -65,22 +66,20 @@ pub fn build_video_filters(
 				if let Some(img) = &wm.image_path {
 					let margin = wm.margin.unwrap_or(10);
 					let size_pct = wm.image_size.unwrap_or(15);
-					let frac = size_pct as f64 / 100.0;
+					// Compute watermark width in pixels; -2 preserves the input
+					// aspect ratio and rounds to an even number (safe for all codecs).
+					let target_px = ((effective_video_width as f64 * size_pct as f64) / 100.0) as u32;
 					let (x, y) = wm.position.overlay_coords(margin);
-					// Use scale2ref so the PNG is sized relative to the processed video width.
-					// scale2ref: first input = stream to scale, second = reference;
-					// 'iw' in the w/h expressions refers to the *reference* stream (the video).
-					// It passes the reference through as its second output ([vid_out]).
 					let fc = if base.is_empty() {
 						format!(
-							"[1:v][0:v]scale2ref=w='iw*{frac:.4}':h=-1[wm_s][vid_out];\
-							 [vid_out][wm_s]overlay={x}:{y}[out]"
+							"[1:v]scale={target_px}:-2[wm_s];\
+							 [0:v][wm_s]overlay={x}:{y}[out]"
 						)
 					} else {
 						format!(
 							"[0:v]{base}[vid];\
-							 [1:v][vid]scale2ref=w='iw*{frac:.4}':h=-1[wm_s][vid_out];\
-							 [vid_out][wm_s]overlay={x}:{y}[out]"
+							 [1:v]scale={target_px}:-2[wm_s];\
+							 [vid][wm_s]overlay={x}:{y}[out]"
 						)
 					};
 					return (Some(img.clone()), "-filter_complex", fc);
@@ -104,7 +103,7 @@ pub fn build_gif_filters(
 	// Use min(iw, gif_width) to avoid upscaling. -2 ensures even height (good practice).
 	let gif_mid = format!("fps={fps},scale='min(iw,{gif_width})':-2:flags=lanczos");
 
-	let (wm_path, flag, filter) = build_video_filters(opts, &gif_mid);
+	let (wm_path, flag, filter) = build_video_filters(opts, &gif_mid, gif_width);
 
 	if flag == "-filter_complex" {
 		// Replace the [out] terminal with the palette split.
@@ -202,8 +201,9 @@ pub async fn extract_frame(
 	timestamp: f64,
 	output: &Path,
 	opts: &ProcessingOptions,
+	video_width: u32,
 ) -> Result<()> {
-	let (wm_path, flag, filter) = build_video_filters(opts, "");
+	let (wm_path, flag, filter) = build_video_filters(opts, "", video_width);
 
 	let mut cmd = Command::new("ffmpeg");
 	cmd.args(["-y", "-ss", &format!("{timestamp:.6}"), "-i"]);
@@ -243,13 +243,14 @@ pub async fn extract_frames(
 	timestamps: &[f64],
 	output_dir: &Path,
 	opts: &ProcessingOptions,
+	video_width: u32,
 ) -> Result<Vec<(f64, std::path::PathBuf)>> {
 	let mut results = Vec::with_capacity(timestamps.len());
 
 	for &ts in timestamps {
 		let filename = format!("frame_{ts:.3}.png");
 		let out_path = output_dir.join(&filename);
-		extract_frame(input, ts, &out_path, opts).await?;
+		extract_frame(input, ts, &out_path, opts, video_width).await?;
 		results.push((ts, out_path));
 	}
 
@@ -319,7 +320,7 @@ mod tests {
 	#[test]
 	fn build_video_filters_empty_opts() {
 		let opts = ProcessingOptions::default();
-		let (wm, flag, filter) = build_video_filters(&opts, "");
+		let (wm, flag, filter) = build_video_filters(&opts, "", 1920);
 		assert!(wm.is_none());
 		assert_eq!(flag, "-vf");
 		assert!(filter.is_empty());
@@ -328,7 +329,7 @@ mod tests {
 	#[test]
 	fn build_video_filters_max_width() {
 		let opts = ProcessingOptions { max_width: Some(1280), ..Default::default() };
-		let (_, _, filter) = build_video_filters(&opts, "");
+		let (_, _, filter) = build_video_filters(&opts, "", 1920);
 		assert!(filter.contains("scale="));
 		assert!(filter.contains("1280"));
 	}
@@ -354,7 +355,7 @@ mod tests {
 			crop: Some(CropRect { x: 0.1, y: 0.2, width: 0.7, height: 0.6 }),
 			..Default::default()
 		};
-		let (_, _, filter) = build_video_filters(&opts, "");
+		let (_, _, filter) = build_video_filters(&opts, "", 1920);
 		assert!(filter.contains("crop="));
 		assert!(filter.contains("iw*0.7"));
 		assert!(filter.contains("ih*0.6"));
@@ -367,7 +368,7 @@ mod tests {
 			crop: Some(CropRect { x: 0.0, y: 0.0, width: 1.0, height: 1.0 }),
 			..Default::default()
 		};
-		let (_, _, filter) = build_video_filters(&opts, "");
+		let (_, _, filter) = build_video_filters(&opts, "", 1920);
 		// Full-frame crop is not meaningful, so no crop filter
 		assert!(!filter.contains("crop="));
 	}
@@ -389,7 +390,7 @@ mod tests {
 			}),
 			..Default::default()
 		};
-		let (extra, flag, filter) = build_video_filters(&opts, "");
+		let (extra, flag, filter) = build_video_filters(&opts, "", 1920);
 		assert!(extra.is_none());
 		assert_eq!(flag, "-vf");
 		assert!(filter.contains("drawtext="));
@@ -415,7 +416,7 @@ mod tests {
 			}),
 			..Default::default()
 		};
-		let (_, _, filter) = build_video_filters(&opts, "");
+		let (_, _, filter) = build_video_filters(&opts, "", 1920);
 		// With margin=40, the drawtext x coord should reference "40" not "10"
 		assert!(filter.contains("x=w-tw-40"));
 		assert!(filter.contains("y=h-th-40"));
@@ -438,7 +439,7 @@ mod tests {
 			}),
 			..Default::default()
 		};
-		let (_, _, filter) = build_video_filters(&opts, "");
+		let (_, _, filter) = build_video_filters(&opts, "", 1920);
 		assert!(!filter.contains("drawtext="));
 	}
 
@@ -460,13 +461,14 @@ mod tests {
 			}),
 			..Default::default()
 		};
-		let (extra, flag, filter) = build_video_filters(&opts, "");
+		let (extra, flag, filter) = build_video_filters(&opts, "", 1920);
 		assert!(extra.is_some());
 		assert_eq!(flag, "-filter_complex");
-		assert!(filter.contains("scale2ref="), "should use scale2ref for proportional sizing");
+		// 15% of 1920 = 288px; -2 preserves aspect ratio
+		assert!(filter.contains("scale=288:-2"), "should use explicit scale for proportional sizing");
 		assert!(filter.contains("overlay="));
-		// Default 15% → frac = 0.1500
-		assert!(filter.contains("iw*0.1500"), "default size should be 15% of video width");
+		// Must NOT use scale2ref (which broke aspect ratio)
+		assert!(!filter.contains("scale2ref"), "must not use scale2ref");
 	}
 
 	#[test]
@@ -487,8 +489,9 @@ mod tests {
 			}),
 			..Default::default()
 		};
-		let (_, _, filter) = build_video_filters(&opts, "");
-		assert!(filter.contains("iw*0.2500"), "25% size should produce iw*0.2500");
+		let (_, _, filter) = build_video_filters(&opts, "", 1920);
+		// 25% of 1920 = 480px
+		assert!(filter.contains("scale=480:-2"), "25% of 1920px should produce scale=480:-2");
 	}
 
 	#[test]
@@ -508,7 +511,7 @@ mod tests {
 			}),
 			..Default::default()
 		};
-		let (extra, flag, _filter) = build_video_filters(&opts, "");
+		let (extra, flag, _filter) = build_video_filters(&opts, "", 1920);
 		assert!(extra.is_none());
 		assert_eq!(flag, "-vf");
 	}

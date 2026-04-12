@@ -33,3 +33,4 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 actix-web = { version = "4", features = ["macros"] }
 tokio = { version = "1", features = ["full", "test-util"] }
 serial_test = "3"
+image = "0.25"
