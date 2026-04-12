@@ -50,7 +50,8 @@ pub fn build_video_filters(
 				let text = wm.text.as_deref().unwrap_or("Framesnap");
 				let color = wm.color.as_deref().unwrap_or("white");
 				let size = wm.font_size.unwrap_or(24);
-				let (x, y) = wm.position.drawtext_coords(10);
+				let margin = wm.margin.unwrap_or(10);
+				let (x, y) = wm.position.drawtext_coords(margin);
 				// Escape single-quotes and colons that would break the filter string.
 				let esc = text.replace('\'', "\u{2019}").replace(':', "-");
 				let dt = format!(
@@ -62,7 +63,8 @@ pub fn build_video_filters(
 			}
 			WatermarkType::Image => {
 				if let Some(img) = &wm.image_path {
-					let (x, y) = wm.position.overlay_coords(10);
+					let margin = wm.margin.unwrap_or(10);
+					let (x, y) = wm.position.overlay_coords(margin);
 					// filter_complex: [0:v]<base>[vid];[vid][1:v]overlay=X:Y[out]
 					let base_part = if base.is_empty() {
 						"[0:v]".to_string()
@@ -369,6 +371,7 @@ mod tests {
 				text: Some("© Framesnap".to_string()),
 				color: Some("yellow".to_string()),
 				font_size: Some(32),
+				margin: None,
 				position: WatermarkPosition::BottomRight,
 				image_path: None,
 			}),
@@ -384,6 +387,28 @@ mod tests {
 	}
 
 	#[test]
+	fn build_video_filters_text_watermark_custom_margin() {
+		use crate::models::processing::{WatermarkOptions, WatermarkPosition, WatermarkType};
+		let opts = ProcessingOptions {
+			watermark: Some(WatermarkOptions {
+				enabled: true,
+				wm_type: WatermarkType::Text,
+				text: Some("test".to_string()),
+				color: None,
+				font_size: None,
+				margin: Some(40),
+				position: WatermarkPosition::BottomRight,
+				image_path: None,
+			}),
+			..Default::default()
+		};
+		let (_, _, filter) = build_video_filters(&opts, "");
+		// With margin=40, the drawtext x coord should reference "40" not "10"
+		assert!(filter.contains("x=w-tw-40"));
+		assert!(filter.contains("y=h-th-40"));
+	}
+
+	#[test]
 	fn build_video_filters_disabled_watermark_is_skipped() {
 		use crate::models::processing::{WatermarkOptions, WatermarkPosition, WatermarkType};
 		let opts = ProcessingOptions {
@@ -393,6 +418,7 @@ mod tests {
 				text: Some("should not appear".to_string()),
 				color: None,
 				font_size: None,
+				margin: None,
 				position: WatermarkPosition::BottomRight,
 				image_path: None,
 			}),
@@ -413,6 +439,7 @@ mod tests {
 				text: None,
 				color: None,
 				font_size: None,
+				margin: None,
 				position: WatermarkPosition::BottomRight,
 				image_path: Some(PathBuf::from("/tmp/wm.png")),
 			}),
@@ -434,6 +461,7 @@ mod tests {
 				text: None,
 				color: None,
 				font_size: None,
+				margin: None,
 				position: WatermarkPosition::TopLeft,
 				image_path: None, // no path resolved
 			}),

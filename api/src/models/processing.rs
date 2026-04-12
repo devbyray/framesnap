@@ -93,6 +93,8 @@ pub struct WatermarkOptions {
 	pub text: Option<String>,
 	pub color: Option<String>,
 	pub font_size: Option<u32>,
+	/// Distance in pixels from the nearest edge(s). Defaults to 10 if absent.
+	pub margin: Option<u32>,
 	#[serde(default)]
 	pub position: WatermarkPosition,
 	/// Resolved server-side — not deserialised from client JSON.

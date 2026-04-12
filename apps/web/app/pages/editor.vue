@@ -203,7 +203,9 @@ async function onGenerateGif(): Promise<void> {
 						:color="imageOptions.watermarkColor.value"
 						:font-size="imageOptions.watermarkFontSize.value"
 						:position="imageOptions.watermarkPosition.value"
+						:margin="imageOptions.watermarkMargin.value"
 						:image-url="watermarkPreviewUrl"
+						:clip-rect="imageOptions.cropEnabled.value ? imageOptions.crop.value : null"
 					/>
 				</div>
 

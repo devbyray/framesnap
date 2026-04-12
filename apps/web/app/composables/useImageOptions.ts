@@ -19,6 +19,7 @@ export interface WatermarkConfig {
 	text?: string
 	color?: string
 	fontSize?: number
+	margin?: number
 	position: WatermarkPosition
 }
 
@@ -55,6 +56,7 @@ export function useImageOptions(settings: AppSettings | null) {
 	const watermarkText = ref(def?.text ?? 'Framesnap')
 	const watermarkColor = ref(def?.color ?? '#ffffff')
 	const watermarkFontSize = ref(def?.fontSize ?? 24)
+	const watermarkMargin = ref<number>(10)
 	const watermarkPosition = ref<WatermarkPosition>(
 		(def?.position as WatermarkPosition) ?? 'bottom-right',
 	)
@@ -104,6 +106,7 @@ export function useImageOptions(settings: AppSettings | null) {
 				text: watermarkText.value,
 				color: watermarkColor.value,
 				fontSize: watermarkFontSize.value,
+				margin: watermarkMargin.value,
 				position: watermarkPosition.value,
 			}
 		}
@@ -125,6 +128,7 @@ export function useImageOptions(settings: AppSettings | null) {
 		watermarkText,
 		watermarkColor,
 		watermarkFontSize,
+		watermarkMargin,
 		watermarkPosition,
 		watermarkPngFile,
 		isUploadingWatermark,

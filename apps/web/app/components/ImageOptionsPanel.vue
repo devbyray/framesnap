@@ -237,11 +237,25 @@ function toggleSection(section: 'crop' | 'resolution' | 'watermark') {
 					</template>
 
 					<!-- Position picker -->
-					<div class="flex flex-col gap-1">
-						<span class="text-xs text-neutral-400">Position</span>
-						<WatermarkPositionPicker
-							v-model="options.watermarkPosition.value"
-						/>
+					<div class="flex items-start gap-4">
+						<div class="flex flex-col gap-1">
+							<span class="text-xs text-neutral-400">Position</span>
+							<WatermarkPositionPicker
+								v-model="options.watermarkPosition.value"
+							/>
+						</div>
+						<label class="flex flex-col gap-1">
+							<span class="text-xs text-neutral-400">Edge offset (px)</span>
+							<input
+								type="number"
+								min="0"
+								max="200"
+								step="1"
+								class="input-sm w-20"
+								:value="options.watermarkMargin.value"
+								@change="options.watermarkMargin.value = Math.max(0, parseInt(($event.target as HTMLInputElement).value) || 0)"
+							/>
+						</label>
 					</div>
 				</template>
 			</div>
