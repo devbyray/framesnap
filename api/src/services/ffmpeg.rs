@@ -13,12 +13,15 @@ use crate::models::processing::{ProcessingOptions, WatermarkType};
 /// passed as a second `-i` to FFmpeg, `filter_flag` is either `"-vf"` or
 /// `"-filter_complex"`, and `filter_value` is the filter string.
 ///
-/// Caller inserts `extra_input` BEFORE the main `-i` is processed (i.e., after
-/// the regular inputs but see each call site for the correct ordering).
+/// `effective_video_width` is the output width after all processing (used to
+/// compute image watermark px size and to scale font/margin proportionally).
+/// `native_video_width` is the original session video width — used to convert
+/// native-pixel font_size/margin values to the effective output scale.
 pub fn build_video_filters(
 	opts: &ProcessingOptions,
 	mid_filters: &str, // injected between scale and watermark (e.g., "fps=1/2" for GIF)
 	effective_video_width: u32, // output width used to compute watermark px size
+	native_video_width: u32,    // original video width for scaling font/margin
 ) -> (Option<std::path::PathBuf>, &'static str, String) {
 	let mut parts: Vec<String> = Vec::new();
 
@@ -52,11 +55,20 @@ pub fn build_video_filters(
 				let color = wm.color.as_deref().unwrap_or("white");
 				let size = wm.font_size.unwrap_or(24);
 				let margin = wm.margin.unwrap_or(10);
-				let (x, y) = wm.position.drawtext_coords(margin);
+				// Scale font_size and margin proportionally when effective output width
+				// is smaller than the native video width (e.g. for GIF exports).
+				let scale = if native_video_width > 0 {
+					effective_video_width as f64 / native_video_width as f64
+				} else {
+					1.0
+				};
+				let scaled_size = ((size as f64 * scale).round() as u32).max(1);
+				let scaled_margin = ((margin as f64 * scale).round() as u32).max(1);
+				let (x, y) = wm.position.drawtext_coords(scaled_margin);
 				// Escape single-quotes and colons that would break the filter string.
 				let esc = text.replace('\'', "\u{2019}").replace(':', "-");
 				let dt = format!(
-					"drawtext=text='{esc}':fontcolor={color}:fontsize={size}:\
+					"drawtext=text='{esc}':fontcolor={color}:fontsize={scaled_size}:\
 					 x={x}:y={y}:box=1:boxcolor=black@0.4:boxborderw=4"
 				);
 				let vf = if base.is_empty() { dt } else { format!("{base},{dt}") };
@@ -66,10 +78,17 @@ pub fn build_video_filters(
 				if let Some(img) = &wm.image_path {
 					let margin = wm.margin.unwrap_or(10);
 					let size_pct = wm.image_size.unwrap_or(15);
+					// Scale margin proportionally to the effective output size.
+					let scale = if native_video_width > 0 {
+						effective_video_width as f64 / native_video_width as f64
+					} else {
+						1.0
+					};
+					let scaled_margin = ((margin as f64 * scale).round() as u32).max(1);
 					// Compute watermark width in pixels; -2 preserves the input
 					// aspect ratio and rounds to an even number (safe for all codecs).
 					let target_px = ((effective_video_width as f64 * size_pct as f64) / 100.0) as u32;
-					let (x, y) = wm.position.overlay_coords(margin);
+					let (x, y) = wm.position.overlay_coords(scaled_margin);
 					let fc = if base.is_empty() {
 						format!(
 							"[1:v]scale={target_px}:-2[wm_s];\
@@ -98,12 +117,13 @@ pub fn build_gif_filters(
 	opts: &ProcessingOptions,
 	fps: &str,
 	gif_width: u32,
+	native_video_width: u32,
 ) -> (Option<std::path::PathBuf>, String) {
 	// The GIF-specific base: fps + lanczos scale to gif_width, preserving aspect ratio.
 	// Use min(iw, gif_width) to avoid upscaling. -2 ensures even height (good practice).
 	let gif_mid = format!("fps={fps},scale='min(iw,{gif_width})':-2:flags=lanczos");
 
-	let (wm_path, flag, filter) = build_video_filters(opts, &gif_mid, gif_width);
+	let (wm_path, flag, filter) = build_video_filters(opts, &gif_mid, gif_width, native_video_width);
 
 	if flag == "-filter_complex" {
 		// Replace the [out] terminal with the palette split.
@@ -201,9 +221,10 @@ pub async fn extract_frame(
 	timestamp: f64,
 	output: &Path,
 	opts: &ProcessingOptions,
-	video_width: u32,
+	effective_video_width: u32,
+	native_video_width: u32,
 ) -> Result<()> {
-	let (wm_path, flag, filter) = build_video_filters(opts, "", video_width);
+	let (wm_path, flag, filter) = build_video_filters(opts, "", effective_video_width, native_video_width);
 
 	let mut cmd = Command::new("ffmpeg");
 	cmd.args(["-y", "-ss", &format!("{timestamp:.6}"), "-i"]);
@@ -243,14 +264,15 @@ pub async fn extract_frames(
 	timestamps: &[f64],
 	output_dir: &Path,
 	opts: &ProcessingOptions,
-	video_width: u32,
+	effective_video_width: u32,
+	native_video_width: u32,
 ) -> Result<Vec<(f64, std::path::PathBuf)>> {
 	let mut results = Vec::with_capacity(timestamps.len());
 
 	for &ts in timestamps {
 		let filename = format!("frame_{ts:.3}.png");
 		let out_path = output_dir.join(&filename);
-		extract_frame(input, ts, &out_path, opts, video_width).await?;
+		extract_frame(input, ts, &out_path, opts, effective_video_width, native_video_width).await?;
 		results.push((ts, out_path));
 	}
 
@@ -269,9 +291,10 @@ pub async fn generate_gif(
 	fps: u32,
 	output: &Path,
 	opts: &ProcessingOptions,
+	native_video_width: u32,
 ) -> Result<()> {
 	let fps_str = fps.to_string();
-	let (wm_path, filter_str) = build_gif_filters(opts, &fps_str, width);
+	let (wm_path, filter_str) = build_gif_filters(opts, &fps_str, width, native_video_width);
 
 	let has_wm_image = wm_path.is_some();
 
@@ -320,7 +343,7 @@ mod tests {
 	#[test]
 	fn build_video_filters_empty_opts() {
 		let opts = ProcessingOptions::default();
-		let (wm, flag, filter) = build_video_filters(&opts, "", 1920);
+		let (wm, flag, filter) = build_video_filters(&opts, "", 1920, 1920);
 		assert!(wm.is_none());
 		assert_eq!(flag, "-vf");
 		assert!(filter.is_empty());
@@ -329,7 +352,7 @@ mod tests {
 	#[test]
 	fn build_video_filters_max_width() {
 		let opts = ProcessingOptions { max_width: Some(1280), ..Default::default() };
-		let (_, _, filter) = build_video_filters(&opts, "", 1920);
+		let (_, _, filter) = build_video_filters(&opts, "", 1920, 1920);
 		assert!(filter.contains("scale="));
 		assert!(filter.contains("1280"));
 	}
@@ -337,7 +360,7 @@ mod tests {
 	#[test]
 	fn build_gif_filters_no_watermark() {
 		let opts = ProcessingOptions::default();
-		let (wm, filter) = build_gif_filters(&opts, "1/2", 640);
+		let (wm, filter) = build_gif_filters(&opts, "1/2", 640, 1920);
 		assert!(wm.is_none());
 		assert!(filter.contains("fps=1/2"));
 		assert!(filter.contains("scale="));
@@ -355,7 +378,7 @@ mod tests {
 			crop: Some(CropRect { x: 0.1, y: 0.2, width: 0.7, height: 0.6 }),
 			..Default::default()
 		};
-		let (_, _, filter) = build_video_filters(&opts, "", 1920);
+		let (_, _, filter) = build_video_filters(&opts, "", 1920, 1920);
 		assert!(filter.contains("crop="));
 		assert!(filter.contains("iw*0.7"));
 		assert!(filter.contains("ih*0.6"));
@@ -368,7 +391,7 @@ mod tests {
 			crop: Some(CropRect { x: 0.0, y: 0.0, width: 1.0, height: 1.0 }),
 			..Default::default()
 		};
-		let (_, _, filter) = build_video_filters(&opts, "", 1920);
+		let (_, _, filter) = build_video_filters(&opts, "", 1920, 1920);
 		// Full-frame crop is not meaningful, so no crop filter
 		assert!(!filter.contains("crop="));
 	}
@@ -390,12 +413,13 @@ mod tests {
 			}),
 			..Default::default()
 		};
-		let (extra, flag, filter) = build_video_filters(&opts, "", 1920);
+		let (extra, flag, filter) = build_video_filters(&opts, "", 1920, 1920);
 		assert!(extra.is_none());
 		assert_eq!(flag, "-vf");
 		assert!(filter.contains("drawtext="));
 		assert!(filter.contains("© Framesnap"));
 		assert!(filter.contains("fontcolor=yellow"));
+		// native == effective, so fontsize is unchanged
 		assert!(filter.contains("fontsize=32"));
 	}
 
@@ -416,10 +440,57 @@ mod tests {
 			}),
 			..Default::default()
 		};
-		let (_, _, filter) = build_video_filters(&opts, "", 1920);
-		// With margin=40, the drawtext x coord should reference "40" not "10"
+		let (_, _, filter) = build_video_filters(&opts, "", 1920, 1920);
+		// native == effective, so margin is unchanged at 40
 		assert!(filter.contains("x=w-tw-40"));
 		assert!(filter.contains("y=h-th-40"));
+	}
+
+	#[test]
+	fn build_video_filters_text_watermark_scales_for_smaller_output() {
+		use crate::models::processing::{WatermarkOptions, WatermarkPosition, WatermarkType};
+		// Simulate a GIF at 640px from a 1920px native video.
+		// fontsize=100 should be scaled to round(100 * 640/1920) = 33.
+		// margin=30 should be scaled to round(30 * 640/1920) = 10.
+		let opts = ProcessingOptions {
+			watermark: Some(WatermarkOptions {
+				enabled: true,
+				wm_type: WatermarkType::Text,
+				text: Some("test".to_string()),
+				color: None,
+				font_size: Some(100),
+				margin: Some(30),
+				image_size: None,
+				position: WatermarkPosition::BottomRight,
+				image_path: None,
+			}),
+			..Default::default()
+		};
+		let (_, _, filter) = build_video_filters(&opts, "", 640, 1920);
+		assert!(filter.contains("fontsize=33"), "fontsize should scale 100 * 640/1920 ≈ 33");
+		assert!(filter.contains("x=w-tw-10"), "margin should scale 30 * 640/1920 ≈ 10");
+	}
+
+	#[test]
+	fn build_gif_filters_text_watermark_scales_font() {
+		use crate::models::processing::{WatermarkOptions, WatermarkPosition, WatermarkType};
+		// GIF medium (640px) from 1920px native: fontsize=96 → 96 * 640/1920 = 32
+		let opts = ProcessingOptions {
+			watermark: Some(WatermarkOptions {
+				enabled: true,
+				wm_type: WatermarkType::Text,
+				text: Some("hello".to_string()),
+				color: None,
+				font_size: Some(96),
+				margin: None,
+				image_size: None,
+				position: WatermarkPosition::BottomRight,
+				image_path: None,
+			}),
+			..Default::default()
+		};
+		let (_, filter) = build_gif_filters(&opts, "15", 640, 1920);
+		assert!(filter.contains("fontsize=32"), "fontsize should scale 96 * 640/1920 = 32 for a 640px GIF");
 	}
 
 	#[test]
@@ -439,7 +510,7 @@ mod tests {
 			}),
 			..Default::default()
 		};
-		let (_, _, filter) = build_video_filters(&opts, "", 1920);
+		let (_, _, filter) = build_video_filters(&opts, "", 1920, 1920);
 		assert!(!filter.contains("drawtext="));
 	}
 
@@ -461,7 +532,7 @@ mod tests {
 			}),
 			..Default::default()
 		};
-		let (extra, flag, filter) = build_video_filters(&opts, "", 1920);
+		let (extra, flag, filter) = build_video_filters(&opts, "", 1920, 1920);
 		assert!(extra.is_some());
 		assert_eq!(flag, "-filter_complex");
 		// 15% of 1920 = 288px; -2 preserves aspect ratio
@@ -489,7 +560,7 @@ mod tests {
 			}),
 			..Default::default()
 		};
-		let (_, _, filter) = build_video_filters(&opts, "", 1920);
+		let (_, _, filter) = build_video_filters(&opts, "", 1920, 1920);
 		// 25% of 1920 = 480px
 		assert!(filter.contains("scale=480:-2"), "25% of 1920px should produce scale=480:-2");
 	}
@@ -511,7 +582,7 @@ mod tests {
 			}),
 			..Default::default()
 		};
-		let (extra, flag, _filter) = build_video_filters(&opts, "", 1920);
+		let (extra, flag, _filter) = build_video_filters(&opts, "", 1920, 1920);
 		assert!(extra.is_none());
 		assert_eq!(flag, "-vf");
 	}
@@ -522,7 +593,7 @@ mod tests {
 			max_width: Some(480),
 			..Default::default()
 		};
-		let (_, filter) = build_gif_filters(&opts, "10", 320);
+		let (_, filter) = build_gif_filters(&opts, "10", 320, 1920);
 		assert!(filter.contains("fps=10"));
 		assert!(filter.contains("scale="));
 		assert!(filter.contains("320"));

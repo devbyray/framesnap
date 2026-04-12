@@ -66,10 +66,10 @@ pub async fn create_gif(
 		);
 	}
 
-	let file_path = {
+	let (file_path, native_video_width) = {
 		let store = sessions.lock().unwrap();
 		match store.get(&session_id) {
-			Some(s) => s.file_path.clone(),
+			Some(s) => (s.file_path.clone(), s.width),
 			None => {
 				return actix_web::Either::Left(
 					HttpResponse::NotFound().body("Session not found"),
@@ -84,7 +84,7 @@ pub async fn create_gif(
 	let mut opts = processing;
 	resolve_watermark_image(&session_id, &mut opts);
 
-	if let Err(e) = generate_gif(&file_path, start, duration, width, fps, &gif_path, &opts).await {
+	if let Err(e) = generate_gif(&file_path, start, duration, width, fps, &gif_path, &opts, native_video_width).await {
 		return actix_web::Either::Left(
 			HttpResponse::InternalServerError().body(format!("GIF generation failed: {e}")),
 		);

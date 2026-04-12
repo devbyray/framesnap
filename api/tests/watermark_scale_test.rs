@@ -114,7 +114,7 @@ async fn watermark_image_preserves_4_to_1_aspect_ratio_at_25_percent() {
 		..Default::default()
 	};
 
-	extract_frame(&video_path, 0.0, &output_path, &opts, 1920)
+	extract_frame(&video_path, 0.0, &output_path, &opts, 1920, 1920)
 		.await
 		.expect("frame extraction must succeed");
 
@@ -175,7 +175,7 @@ async fn watermark_image_preserves_aspect_ratio_at_15_percent_default() {
 		..Default::default()
 	};
 
-	extract_frame(&video_path, 0.0, &output_path, &opts, 1920)
+	extract_frame(&video_path, 0.0, &output_path, &opts, 1920, 1920)
 		.await
 		.expect("frame extraction must succeed");
 

@@ -30,7 +30,7 @@ pub async fn frame(
 	let out_path = PathBuf::from("tmp").join(format!("{session_id}_frame_{timestamp:.3}.png"));
 
 	if !out_path.exists() {
-		if let Err(e) = extract_frame(&file_path, timestamp, &out_path, &ProcessingOptions::default(), video_width).await {
+		if let Err(e) = extract_frame(&file_path, timestamp, &out_path, &ProcessingOptions::default(), video_width, video_width).await {
 			return HttpResponse::InternalServerError()
 				.body(format!("Frame extraction failed: {e}"));
 		}

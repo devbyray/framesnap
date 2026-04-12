@@ -59,7 +59,7 @@ pub async fn export(
 		);
 	}
 
-	let frames = match extract_frames(&file_path, &timestamps, &frames_dir, &opts, effective_width).await {
+	let frames = match extract_frames(&file_path, &timestamps, &frames_dir, &opts, effective_width, video_width).await {
 		Ok(f) => f,
 		Err(e) => {
 			return actix_web::Either::Left(
