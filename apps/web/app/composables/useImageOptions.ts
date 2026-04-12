@@ -20,6 +20,8 @@ export interface WatermarkConfig {
 	color?: string
 	fontSize?: number
 	margin?: number
+	/** PNG watermark size as a percentage of the video width (1–100). Default 15. */
+	imageSize?: number
 	position: WatermarkPosition
 }
 
@@ -57,6 +59,7 @@ export function useImageOptions(settings: AppSettings | null) {
 	const watermarkColor = ref(def?.color ?? '#ffffff')
 	const watermarkFontSize = ref(def?.fontSize ?? 24)
 	const watermarkMargin = ref<number>(10)
+	const watermarkImageSize = ref<number>(15)
 	const watermarkPosition = ref<WatermarkPosition>(
 		(def?.position as WatermarkPosition) ?? 'bottom-right',
 	)
@@ -107,6 +110,7 @@ export function useImageOptions(settings: AppSettings | null) {
 				color: watermarkColor.value,
 				fontSize: watermarkFontSize.value,
 				margin: watermarkMargin.value,
+				imageSize: watermarkImageSize.value,
 				position: watermarkPosition.value,
 			}
 		}
@@ -129,6 +133,7 @@ export function useImageOptions(settings: AppSettings | null) {
 		watermarkColor,
 		watermarkFontSize,
 		watermarkMargin,
+		watermarkImageSize,
 		watermarkPosition,
 		watermarkPngFile,
 		isUploadingWatermark,

@@ -205,6 +205,7 @@ async function onGenerateGif(): Promise<void> {
 						:video-natural-width="videoNaturalWidth"
 						:position="imageOptions.watermarkPosition.value"
 						:margin="imageOptions.watermarkMargin.value"
+						:image-size="imageOptions.watermarkImageSize.value"
 						:image-url="watermarkPreviewUrl"
 						:clip-rect="imageOptions.cropEnabled.value ? imageOptions.crop.value : null"
 					/>

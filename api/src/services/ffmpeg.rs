@@ -64,14 +64,25 @@ pub fn build_video_filters(
 			WatermarkType::Image => {
 				if let Some(img) = &wm.image_path {
 					let margin = wm.margin.unwrap_or(10);
+					let size_pct = wm.image_size.unwrap_or(15);
+					let frac = size_pct as f64 / 100.0;
 					let (x, y) = wm.position.overlay_coords(margin);
-					// filter_complex: [0:v]<base>[vid];[vid][1:v]overlay=X:Y[out]
-					let base_part = if base.is_empty() {
-						"[0:v]".to_string()
+					// Use scale2ref so the PNG is sized relative to the processed video width.
+					// scale2ref: first input = stream to scale, second = reference;
+					// 'iw' in the w/h expressions refers to the *reference* stream (the video).
+					// It passes the reference through as its second output ([vid_out]).
+					let fc = if base.is_empty() {
+						format!(
+							"[1:v][0:v]scale2ref=w='iw*{frac:.4}':h=-1[wm_s][vid_out];\
+							 [vid_out][wm_s]overlay={x}:{y}[out]"
+						)
 					} else {
-						format!("[0:v]{base}[vid];[vid]")
+						format!(
+							"[0:v]{base}[vid];\
+							 [1:v][vid]scale2ref=w='iw*{frac:.4}':h=-1[wm_s][vid_out];\
+							 [vid_out][wm_s]overlay={x}:{y}[out]"
+						)
 					};
-					let fc = format!("{base_part}[1:v]overlay={x}:{y}[out]");
 					return (Some(img.clone()), "-filter_complex", fc);
 				}
 				// No image path resolved — fall back to base filters only.
@@ -372,6 +383,7 @@ mod tests {
 				color: Some("yellow".to_string()),
 				font_size: Some(32),
 				margin: None,
+				image_size: None,
 				position: WatermarkPosition::BottomRight,
 				image_path: None,
 			}),
@@ -397,6 +409,7 @@ mod tests {
 				color: None,
 				font_size: None,
 				margin: Some(40),
+				image_size: None,
 				position: WatermarkPosition::BottomRight,
 				image_path: None,
 			}),
@@ -419,6 +432,7 @@ mod tests {
 				color: None,
 				font_size: None,
 				margin: None,
+				image_size: None,
 				position: WatermarkPosition::BottomRight,
 				image_path: None,
 			}),
@@ -440,6 +454,7 @@ mod tests {
 				color: None,
 				font_size: None,
 				margin: None,
+				image_size: None, // defaults to 15%
 				position: WatermarkPosition::BottomRight,
 				image_path: Some(PathBuf::from("/tmp/wm.png")),
 			}),
@@ -448,7 +463,32 @@ mod tests {
 		let (extra, flag, filter) = build_video_filters(&opts, "");
 		assert!(extra.is_some());
 		assert_eq!(flag, "-filter_complex");
+		assert!(filter.contains("scale2ref="), "should use scale2ref for proportional sizing");
 		assert!(filter.contains("overlay="));
+		// Default 15% → frac = 0.1500
+		assert!(filter.contains("iw*0.1500"), "default size should be 15% of video width");
+	}
+
+	#[test]
+	fn build_video_filters_image_watermark_custom_size() {
+		use crate::models::processing::{WatermarkOptions, WatermarkPosition, WatermarkType};
+		use std::path::PathBuf;
+		let opts = ProcessingOptions {
+			watermark: Some(WatermarkOptions {
+				enabled: true,
+				wm_type: WatermarkType::Image,
+				text: None,
+				color: None,
+				font_size: None,
+				margin: None,
+				image_size: Some(25),
+				position: WatermarkPosition::TopLeft,
+				image_path: Some(PathBuf::from("/tmp/wm.png")),
+			}),
+			..Default::default()
+		};
+		let (_, _, filter) = build_video_filters(&opts, "");
+		assert!(filter.contains("iw*0.2500"), "25% size should produce iw*0.2500");
 	}
 
 	#[test]
@@ -462,6 +502,7 @@ mod tests {
 				color: None,
 				font_size: None,
 				margin: None,
+				image_size: None,
 				position: WatermarkPosition::TopLeft,
 				image_path: None, // no path resolved
 			}),

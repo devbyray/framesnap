@@ -234,6 +234,23 @@ function toggleSection(section: 'crop' | 'resolution' | 'watermark') {
 						<p v-else class="text-xs text-neutral-500">
 							No file selected — server default will be used if configured.
 						</p>
+						<label class="flex flex-col gap-0.5">
+							<span class="text-xs text-neutral-400">Size (% of video width)</span>
+							<div class="flex items-center gap-2">
+								<input
+									type="range"
+									min="1"
+									max="80"
+									step="1"
+									class="flex-1 accent-teal-500"
+									:value="options.watermarkImageSize.value"
+									@input="options.watermarkImageSize.value = parseInt(($event.target as HTMLInputElement).value)"
+								/>
+								<span class="text-xs text-neutral-300 w-8 text-right">
+									{{ options.watermarkImageSize.value }}%
+								</span>
+							</div>
+						</label>
 					</template>
 
 					<!-- Position picker -->

@@ -95,6 +95,8 @@ pub struct WatermarkOptions {
 	pub font_size: Option<u32>,
 	/// Distance in pixels from the nearest edge(s). Defaults to 10 if absent.
 	pub margin: Option<u32>,
+	/// PNG watermark size as a percentage of the processed video width (1–100). Defaults to 15.
+	pub image_size: Option<u32>,
 	#[serde(default)]
 	pub position: WatermarkPosition,
 	/// Resolved server-side — not deserialised from client JSON.

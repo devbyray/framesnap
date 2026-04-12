@@ -13,6 +13,8 @@ const props = defineProps<{
 	videoNaturalWidth: number
 	/** Distance from the nearest edge(s) in pixels — mirrors the FFmpeg margin */
 	margin?: number
+	/** PNG watermark size as % of the video width (1–100). Default 15. Mirrors FFmpeg scale2ref. */
+	imageSize?: number
 	/** Object URL for the uploaded PNG watermark (image type only) */
 	imageUrl?: string | null
 	/** When crop is active, clip the watermark to the crop rectangle */
@@ -113,15 +115,16 @@ const clipStyle = computed((): Record<string, string> | null => {
 					}"
 				>{{ text }}</span>
 
-				<!-- Image watermark -->
+				<!-- Image watermark — width is X% of the container (= video display width),
+			     exactly matching the FFmpeg scale2ref=w='iw*frac' behaviour -->
 				<img
 					v-else-if="type === 'image' && imageUrl"
 					:src="imageUrl"
 					alt="watermark"
-					class="object-contain opacity-85 select-none"
+					class="object-contain opacity-85 select-none block"
 					:style="{
-						maxHeight: `${Math.round(64 * scaleFactor)}px`,
-						maxWidth: `${Math.round(160 * scaleFactor)}px`,
+						width: `${props.imageSize ?? 15}%`,
+						height: 'auto',
 					}"
 				/>
 			</div>
