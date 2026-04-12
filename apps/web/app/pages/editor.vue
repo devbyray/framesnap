@@ -2,6 +2,7 @@
 import { shallowRef, ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import ImageOptionsPanel from '~/components/ImageOptionsPanel.vue'
 import CropOverlay from '~/components/CropOverlay.vue'
+import WatermarkOverlay from '~/components/WatermarkOverlay.vue'
 import { useSettings } from '~/composables/useSettings'
 import { useImageOptions } from '~/composables/useImageOptions'
 import { MAX_GIF_DURATION } from '~/composables/useGif'
@@ -27,6 +28,12 @@ onMounted(() => {
 
 onUnmounted(() => {
 	document.removeEventListener('keydown', onGlobalKeyDown)
+})
+
+/** Object URL for the uploaded watermark PNG — used by WatermarkOverlay preview. */
+const watermarkPreviewUrl = computed(() => {
+	const file = imageOptions.value.watermarkPngFile.value
+	return file ? URL.createObjectURL(file) : null
 })
 
 // ---- Mode toggle ----
@@ -188,6 +195,15 @@ async function onGenerateGif(): Promise<void> {
 						:video-width="videoNaturalWidth"
 						:video-height="videoNaturalHeight"
 						:aspect-ratio="imageOptions.cropAspectRatio.value"
+					/>
+					<WatermarkOverlay
+						:enabled="imageOptions.watermarkLocked.value || imageOptions.watermarkEnabled.value"
+						:type="imageOptions.watermarkType.value"
+						:text="imageOptions.watermarkText.value"
+						:color="imageOptions.watermarkColor.value"
+						:font-size="imageOptions.watermarkFontSize.value"
+						:position="imageOptions.watermarkPosition.value"
+						:image-url="watermarkPreviewUrl"
 					/>
 				</div>
 
