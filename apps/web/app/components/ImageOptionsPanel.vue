@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import WatermarkPositionPicker from './WatermarkPositionPicker.vue'
-import { MAX_WIDTH_PRESETS } from '~/composables/useImageOptions'
+import { MAX_WIDTH_PRESETS, type CropAspectRatio } from '~/composables/useImageOptions'
 import type { useImageOptions } from '~/composables/useImageOptions'
 
 type ImageOptions = ReturnType<typeof useImageOptions>
@@ -51,6 +51,22 @@ function toggleSection(section: 'crop' | 'resolution' | 'watermark') {
 					Enable crop overlay
 				</label>
 				<template v-if="options.cropEnabled.value">
+					<!-- Aspect ratio selector -->
+					<div class="flex flex-col gap-1">
+						<span class="text-xs text-neutral-400">Aspect ratio</span>
+						<div class="flex flex-wrap gap-1">
+							<button
+								v-for="r in ([ 'free', '1:1', '16:9', '9:16', '4:3', '3:4' ] as CropAspectRatio[])"
+								:key="r"
+								type="button"
+								class="px-2 py-0.5 rounded text-xs border transition-colors"
+								:class="options.cropAspectRatio.value === r
+									? 'bg-teal-600 border-teal-500 text-white'
+									: 'bg-neutral-700 border-neutral-600 text-neutral-300 hover:bg-neutral-600'"
+								@click="options.cropAspectRatio.value = r"
+							>{{ r === 'free' ? 'Original' : r }}</button>
+						</div>
+					</div>
 					<div class="grid grid-cols-2 gap-1.5">
 						<label class="flex flex-col gap-0.5">
 							<span class="text-xs text-neutral-400">X (0–1)</span>

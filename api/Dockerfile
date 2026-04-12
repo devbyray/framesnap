@@ -16,8 +16,9 @@ RUN cargo build --release
 # ── Stage 2: Runtime ──────────────────────────────────────────────────────────
 FROM alpine:3.20
 
-# FFmpeg + ttf-dejavu (needed for drawtext watermark filter)
-RUN apk add --no-cache ffmpeg ca-certificates ttf-dejavu
+# FFmpeg + fonts (ttf-dejavu for drawtext watermark; fontconfig + fc-cache so FFmpeg can find the fonts)
+RUN apk add --no-cache ffmpeg ca-certificates ttf-dejavu fontconfig && \
+    fc-cache -f
 
 # Non-root user for security.
 RUN addgroup -S framesnap && adduser -S framesnap -G framesnap

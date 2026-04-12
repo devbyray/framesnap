@@ -75,6 +75,14 @@ const videoWrapperRef = ref<HTMLElement | null>(null)
 function onGlobalKeyDown(e: KeyboardEvent): void {
 	const tag = (e.target as HTMLElement).tagName.toLowerCase()
 	if (tag === 'input' || tag === 'textarea') return
+
+	// M key — add marker at current playback position (photo mode only)
+	if (e.key.toLowerCase() === 'm' && mode.value === 'photo') {
+		e.preventDefault()
+		addMarker(currentTime.value)
+		return
+	}
+
 	if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
 
 	e.preventDefault()
@@ -179,6 +187,7 @@ async function onGenerateGif(): Promise<void> {
 						v-model="imageOptions.crop.value"
 						:video-width="videoNaturalWidth"
 						:video-height="videoNaturalHeight"
+						:aspect-ratio="imageOptions.cropAspectRatio.value"
 					/>
 				</div>
 
@@ -213,11 +222,16 @@ async function onGenerateGif(): Promise<void> {
 			<aside class="flex flex-col gap-6">
 				<!-- Photo mode sidebar -->
 				<template v-if="mode === 'photo'">
-					<MarkerList
-						:markers="markers"
-						@seek="(t) => onSeek(t)"
-						@remove="removeMarker"
-					/>
+					<div>
+						<p class="text-xs text-[var(--color-text-muted)] mb-2">
+							Click the timeline or press <kbd class="px-1 py-0.5 rounded bg-white/10 font-mono text-[var(--color-text)]">M</kbd> to add a marker
+						</p>
+						<MarkerList
+							:markers="markers"
+							@seek="(t) => onSeek(t)"
+							@remove="removeMarker"
+						/>
+					</div>
 					<div class="border-t border-[var(--color-border)]" />
 					<ExportPanel
 						:marker-count="markers.length"

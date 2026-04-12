@@ -35,10 +35,13 @@ export const MAX_WIDTH_PRESETS = [
 	{ label: '480p', value: 854 },
 ] as const
 
+export type CropAspectRatio = 'free' | '1:1' | '16:9' | '9:16' | '4:3' | '3:4'
+
 export function useImageOptions(settings: AppSettings | null) {
 	// Crop
 	const cropEnabled = ref(false)
 	const crop = ref<CropRect>({ x: 0, y: 0, width: 1, height: 1 })
+	const cropAspectRatio = ref<CropAspectRatio>('free')
 
 	// Resolution
 	const maxWidth = ref<number | null>(null)
@@ -112,6 +115,7 @@ export function useImageOptions(settings: AppSettings | null) {
 		// Crop
 		cropEnabled,
 		crop,
+		cropAspectRatio,
 		// Resolution
 		maxWidth,
 		// Watermark

@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import type { CropRect } from '~/composables/useImageOptions'
+import type { CropRect, CropAspectRatio } from '~/composables/useImageOptions'
 
 const props = defineProps<{
 	modelValue: CropRect
-	/** Natural video width (px) — used for display only */
+	/** Natural video width (px) — needed for aspect-ratio pixel math */
 	videoWidth: number
 	/** Natural video height (px) */
 	videoHeight: number
+	/** Locked aspect ratio; 'free' means no locking */
+	aspectRatio?: CropAspectRatio
 }>()
 
 const emit = defineEmits<{
@@ -27,8 +29,7 @@ const activeHandle = ref<HandleId>(null)
 const startPointer = ref({ x: 0, y: 0 })
 const startRect = ref<CropRect>({ ...props.modelValue })
 
-/** Cursor class to show on the container while dragging — keeps the cursor
- *  consistent even when the pointer moves fast outside the handle. */
+/** Cursor class to show on the container while dragging. */
 const containerCursor = computed(() => {
 	const map: Record<string, string> = {
 		tl: 'cursor-nw-resize', tc: 'cursor-n-resize',  tr: 'cursor-ne-resize',
@@ -39,8 +40,46 @@ const containerCursor = computed(() => {
 	return activeHandle.value ? (map[activeHandle.value] ?? '') : ''
 })
 
+/** Returns the [widthRatio, heightRatio] for the selected aspect ratio in pixel space. */
+function targetRatio(): [number, number] | null {
+	const ar = props.aspectRatio ?? 'free'
+	const map: Record<string, [number, number]> = {
+		'1:1':  [1, 1],
+		'16:9': [16, 9],
+		'9:16': [9, 16],
+		'4:3':  [4, 3],
+		'3:4':  [3, 4],
+	}
+	return map[ar] ?? null
+}
+
 function containerRect() {
 	return containerRef.value?.getBoundingClientRect() ?? { left: 0, top: 0, width: 1, height: 1 }
+}
+
+/**
+ * Given a raw normalised width, compute the matching height so that the
+ * crop rect maintains the target aspect ratio in pixel space.
+ */
+function lockHeight(normW: number): number {
+	const ratio = targetRatio()
+	if (!ratio) return rect.value.height
+	const [rw, rh] = ratio
+	const pixelW = normW * props.videoWidth
+	const pixelH = pixelW * (rh / rw)
+	return pixelH / props.videoHeight
+}
+
+/**
+ * Given a raw normalised height, compute the matching width.
+ */
+function lockWidth(normH: number): number {
+	const ratio = targetRatio()
+	if (!ratio) return rect.value.width
+	const [rw, rh] = ratio
+	const pixelH = normH * props.videoHeight
+	const pixelW = pixelH * (rw / rh)
+	return pixelW / props.videoWidth
 }
 
 function onPointerDown(e: PointerEvent, handle: HandleId) {
@@ -58,6 +97,7 @@ function onPointerMove(e: PointerEvent) {
 	const dy = (e.clientY - startPointer.value.y) / bounds.height
 	const s = startRect.value
 	let { x, y, width, height } = s
+	const locked = (props.aspectRatio ?? 'free') !== 'free'
 
 	const MIN = 0.05
 
@@ -65,7 +105,7 @@ function onPointerMove(e: PointerEvent) {
 		x = clamp(s.x + dx, 0, 1 - s.width)
 		y = clamp(s.y + dy, 0, 1 - s.height)
 	} else {
-		// Horizontal
+		// ── Free resize (same as before) ──────────────────────────────────
 		if (activeHandle.value.endsWith('l')) {
 			const nx = clamp(s.x + dx, 0, s.x + s.width - MIN)
 			width = s.width - (nx - s.x)
@@ -73,7 +113,6 @@ function onPointerMove(e: PointerEvent) {
 		} else if (activeHandle.value.endsWith('r')) {
 			width = clamp(s.width + dx, MIN, 1 - s.x)
 		}
-		// Vertical
 		if (activeHandle.value.startsWith('t')) {
 			const ny = clamp(s.y + dy, 0, s.y + s.height - MIN)
 			height = s.height - (ny - s.y)
@@ -81,7 +120,33 @@ function onPointerMove(e: PointerEvent) {
 		} else if (activeHandle.value.startsWith('b')) {
 			height = clamp(s.height + dy, MIN, 1 - s.y)
 		}
-		// Midpoints (tc/bc/ml/mr) only affect one axis — already handled above.
+
+		// ── Aspect ratio enforcement (pixel-space) ────────────────────────
+		if (locked) {
+			const h = activeHandle.value as string
+			// Corner handles: whichever axis moved more is dominant
+			const isCorner = ['tl', 'tr', 'bl', 'br'].includes(h)
+			const isHorizontalEdge = h === 'tc' || h === 'bc'
+			const isVerticalEdge = h === 'ml' || h === 'mr'
+
+			if (isCorner || isVerticalEdge) {
+				// Width is dominant — enforce height from width
+				width = clamp(width, MIN, 1 - x)
+				const newH = lockHeight(width)
+				if (h.startsWith('t')) {
+					// Anchor bottom edge
+					const bottom = s.y + s.height
+					y = clamp(bottom - newH, 0, bottom - MIN)
+					height = bottom - y
+				} else {
+					height = clamp(newH, MIN, 1 - y)
+				}
+			} else if (isHorizontalEdge) {
+				// Height is dominant — enforce width from height
+				height = clamp(height, MIN, 1 - y)
+				width = clamp(lockWidth(height), MIN, 1 - x)
+			}
+		}
 	}
 
 	rect.value = { x, y, width, height }
