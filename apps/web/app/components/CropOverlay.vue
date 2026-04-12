@@ -22,6 +22,28 @@ const containerRef = ref<HTMLElement | null>(null)
 const rect = ref<CropRect>({ ...props.modelValue })
 watch(() => props.modelValue, (v) => { rect.value = { ...v } }, { deep: true })
 
+/** When the aspect ratio preset changes, immediately snap the rect to match. */
+watch(() => props.aspectRatio, (ar) => {
+	if (!ar || ar === 'free') return
+	const ratio = targetRatio()
+	if (!ratio) return
+	const [rw, rh] = ratio
+	let { x, y, width, height } = rect.value
+	// Try keeping width, derive height
+	const newH = (width * props.videoWidth * (rh / rw)) / props.videoHeight
+	if (newH >= 0.05 && y + newH <= 1) {
+		height = newH
+	} else {
+		// Fallback: keep height, derive width
+		const newW = (height * props.videoHeight * (rw / rh)) / props.videoWidth
+		width = Math.max(0.05, Math.min(newW, 1 - x))
+		height = (width * props.videoWidth * (rh / rw)) / props.videoHeight
+		height = Math.max(0.05, Math.min(height, 1 - y))
+	}
+	rect.value = { x, y, width, height }
+	emit('update:modelValue', { ...rect.value })
+})
+
 // ── Dragging state ────────────────────────────────────────────────────────────
 type HandleId = 'tl' | 'tc' | 'tr' | 'ml' | 'mr' | 'bl' | 'bc' | 'br' | 'move' | null
 

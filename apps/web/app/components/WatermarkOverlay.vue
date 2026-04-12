@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import type { WatermarkPosition, CropRect } from '~/composables/useImageOptions'
 
 const props = defineProps<{
@@ -7,21 +7,56 @@ const props = defineProps<{
 	type: 'text' | 'image'
 	text: string
 	color: string
+	/** Font size in video native pixels — will be scaled to match display size */
 	fontSize: number
-	position: WatermarkPosition
+	/** Natural video width in pixels — used to compute font scale */
+	videoNaturalWidth: number
 	/** Distance from the nearest edge(s) in pixels — mirrors the FFmpeg margin */
 	margin?: number
 	/** Object URL for the uploaded PNG watermark (image type only) */
 	imageUrl?: string | null
 	/** When crop is active, clip the watermark to the crop rectangle */
 	clipRect?: CropRect | null
+	position: WatermarkPosition
 }>()
 
 const m = computed(() => props.margin ?? 10)
 
-/** Position styles using inline CSS so the margin is pixel-accurate. */
+/** Tracks the display width of the overlay container (updated via ResizeObserver). */
+const containerDisplayWidth = ref(0)
+const containerRef = ref<HTMLElement | null>(null)
+let ro: ResizeObserver | null = null
+
+onMounted(() => {
+	if (!containerRef.value) return
+	ro = new ResizeObserver((entries) => {
+		containerDisplayWidth.value = entries[0]?.contentRect.width ?? 0
+	})
+	ro.observe(containerRef.value)
+	containerDisplayWidth.value = containerRef.value.clientWidth
+})
+
+onUnmounted(() => {
+	ro?.disconnect()
+})
+
+/**
+ * Scale factor: converts video-pixel font size to display-pixel font size.
+ * Falls back to 1 until the ResizeObserver fires.
+ */
+const scaleFactor = computed(() => {
+	if (!containerDisplayWidth.value || !props.videoNaturalWidth) return 1
+	return containerDisplayWidth.value / props.videoNaturalWidth
+})
+
+const scaledFontSize = computed(() => Math.max(8, props.fontSize * scaleFactor.value))
+
+/** Scale the margin (video pixels) to display pixels too. */
+const scaledMargin = computed(() => `${Math.round(m.value * scaleFactor.value)}px`)
+
+/** Position styles using scaled inline CSS. */
 const positionStyle = computed((): Record<string, string> => {
-	const px = `${m.value}px`
+	const px = scaledMargin.value
 	const map: Record<WatermarkPosition, Record<string, string>> = {
 		'top-left':      { top: px, left: px },
 		'top-center':    { top: px, left: '50%', transform: 'translateX(-50%)' },
@@ -54,23 +89,27 @@ const clipStyle = computed((): Record<string, string> | null => {
 
 <template>
 	<template v-if="enabled">
-		<!-- Clip container (matches the crop rect when crop is active) -->
-		<div :style="clipStyle ?? { position: 'absolute', inset: '0', overflow: 'hidden', pointerEvents: 'none' }">
+		<!-- Outer reference div: tracks display size for font scaling -->
+		<div
+			ref="containerRef"
+			:style="clipStyle ?? { position: 'absolute', inset: '0', overflow: 'hidden', pointerEvents: 'none' }"
+		>
 			<!-- Watermark element, positioned within the container -->
 			<div class="absolute pointer-events-none z-20" :style="positionStyle">
 				<!-- Text watermark -->
 				<span
 					v-if="type === 'text'"
-					class="px-1.5 py-0.5 rounded select-none"
+					class="rounded select-none"
 					:style="{
 						color,
-						fontSize: `${fontSize}px`,
+						fontSize: `${scaledFontSize}px`,
 						background: 'rgba(0,0,0,0.4)',
 						lineHeight: '1.3',
 						fontFamily: 'sans-serif',
 						fontWeight: '600',
 						letterSpacing: '0.01em',
 						whiteSpace: 'nowrap',
+						padding: `${Math.max(1, 2 * scaleFactor)}px ${Math.max(2, 4 * scaleFactor)}px`,
 					}"
 				>{{ text }}</span>
 
@@ -79,7 +118,11 @@ const clipStyle = computed((): Record<string, string> | null => {
 					v-else-if="type === 'image' && imageUrl"
 					:src="imageUrl"
 					alt="watermark"
-					class="max-h-16 max-w-[160px] object-contain opacity-85 select-none"
+					class="object-contain opacity-85 select-none"
+					:style="{
+						maxHeight: `${Math.round(64 * scaleFactor)}px`,
+						maxWidth: `${Math.round(160 * scaleFactor)}px`,
+					}"
 				/>
 			</div>
 		</div>
