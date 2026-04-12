@@ -21,9 +21,28 @@ const emit = defineEmits<{
 	generate: []
 }>()
 
+/** Format seconds as MM:SS (e.g. 65.3 → "01:05") */
+function formatMinSec(secs: number): string {
+	const m = Math.floor(secs / 60)
+	const s = Math.floor(secs % 60)
+	return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
+/** Parse "MM:SS" or plain seconds string into a number. */
+function parseMinSec(str: string): number {
+	const parts = str.trim().split(':')
+	if (parts.length === 2) {
+		const m = parseInt(parts[0], 10)
+		const s = parseFloat(parts[1])
+		if (!isNaN(m) && !isNaN(s)) return m * 60 + s
+	}
+	const v = parseFloat(str)
+	return isNaN(v) ? 0 : v
+}
+
 /** Clamp and emit a new start value from the text input. */
 function onStartInput(e: Event): void {
-	const v = parseFloat((e.target as HTMLInputElement).value)
+	const v = parseMinSec((e.target as HTMLInputElement).value)
 	if (isNaN(v)) return
 	const clamped = Math.max(0, Math.min(v, props.end - 0.1))
 	emit('update:start', clamped)
@@ -35,7 +54,7 @@ function onStartInput(e: Event): void {
 
 /** Clamp and emit a new end value from the text input. */
 function onEndInput(e: Event): void {
-	const v = parseFloat((e.target as HTMLInputElement).value)
+	const v = parseMinSec((e.target as HTMLInputElement).value)
 	if (isNaN(v)) return
 	const clamped = Math.min(
 		props.videoDuration,
@@ -54,26 +73,22 @@ function onEndInput(e: Event): void {
 			<p class="text-xs font-medium text-[var(--color-text-secondary)] mb-2">Range</p>
 			<div class="grid grid-cols-2 gap-2">
 				<label class="flex flex-col gap-1">
-					<span class="text-[10px] text-[var(--color-text-muted)] uppercase tracking-wide">Start (s)</span>
+					<span class="text-[10px] text-[var(--color-text-muted)] uppercase tracking-wide">Start</span>
 					<input
-						type="number"
-						:value="start.toFixed(2)"
-						:min="0"
-						:max="end - 0.1"
-						step="0.1"
-						class="w-full px-2 py-1.5 rounded-lg bg-[var(--color-surface-overlay)] border border-[var(--color-border)] text-sm text-[var(--color-text-primary)] focus:outline-none focus:border-teal-500"
+						type="text"
+						:value="formatMinSec(start)"
+						placeholder="MM:SS"
+						class="w-full px-2 py-1.5 rounded-lg bg-[var(--color-surface-overlay)] border border-[var(--color-border)] text-sm text-[var(--color-text-primary)] focus:outline-none focus:border-teal-500 font-mono"
 						@change="onStartInput"
 					/>
 				</label>
 				<label class="flex flex-col gap-1">
-					<span class="text-[10px] text-[var(--color-text-muted)] uppercase tracking-wide">End (s)</span>
+					<span class="text-[10px] text-[var(--color-text-muted)] uppercase tracking-wide">End</span>
 					<input
-						type="number"
-						:value="end.toFixed(2)"
-						:min="start + 0.1"
-						:max="Math.min(videoDuration, start + MAX_GIF_DURATION)"
-						step="0.1"
-						class="w-full px-2 py-1.5 rounded-lg bg-[var(--color-surface-overlay)] border border-[var(--color-border)] text-sm text-[var(--color-text-primary)] focus:outline-none focus:border-teal-500"
+						type="text"
+						:value="formatMinSec(end)"
+						placeholder="MM:SS"
+						class="w-full px-2 py-1.5 rounded-lg bg-[var(--color-surface-overlay)] border border-[var(--color-border)] text-sm text-[var(--color-text-primary)] focus:outline-none focus:border-teal-500 font-mono"
 						@change="onEndInput"
 					/>
 				</label>

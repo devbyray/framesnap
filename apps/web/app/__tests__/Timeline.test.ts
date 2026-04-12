@@ -88,6 +88,26 @@ describe('Timeline', () => {
 		expect(tealEls.length).toBeGreaterThan(0)
 	})
 
+	it('gif mode shows only end handle (start = playhead, no separate start handle)', () => {
+		const w = mountTimeline({
+			gifMode: true,
+			gifStart: 5,
+			gifEnd: 15,
+			duration: 60,
+		})
+		// The selection window should be visible (teal overlay elements)
+		const tealEls = w.findAll('[class*="teal"]')
+		expect(tealEls.length).toBeGreaterThan(0)
+		// The selection window should show the duration in seconds
+		expect(w.text()).toContain('10.0s')
+	})
+
+	it('gif mode hint text mentions seek and end handle', () => {
+		const w = mountTimeline({ gifMode: true, duration: 60, gifStart: 0, gifEnd: 10 })
+		// Check hint text reflects new behavior
+		expect(w.text()).toMatch(/end handle|seek/i)
+	})
+
 	it('responds to arrow key events when focused', async () => {
 		const w = mountTimeline({ duration: 100, currentTime: 50 })
 		await w.trigger('keydown', { key: 'ArrowRight' })

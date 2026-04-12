@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import type { CropRect } from '~/composables/useImageOptions'
 
 const props = defineProps<{
@@ -26,6 +26,18 @@ type HandleId = 'tl' | 'tc' | 'tr' | 'ml' | 'mr' | 'bl' | 'bc' | 'br' | 'move' |
 const activeHandle = ref<HandleId>(null)
 const startPointer = ref({ x: 0, y: 0 })
 const startRect = ref<CropRect>({ ...props.modelValue })
+
+/** Cursor class to show on the container while dragging — keeps the cursor
+ *  consistent even when the pointer moves fast outside the handle. */
+const containerCursor = computed(() => {
+	const map: Record<string, string> = {
+		tl: 'cursor-nw-resize', tc: 'cursor-n-resize',  tr: 'cursor-ne-resize',
+		ml: 'cursor-w-resize',  mr: 'cursor-e-resize',
+		bl: 'cursor-sw-resize', bc: 'cursor-s-resize',  br: 'cursor-se-resize',
+		move: 'cursor-move',
+	}
+	return activeHandle.value ? (map[activeHandle.value] ?? '') : ''
+})
 
 function containerRect() {
 	return containerRef.value?.getBoundingClientRect() ?? { left: 0, top: 0, width: 1, height: 1 }
@@ -100,6 +112,7 @@ function overlayStyle() {
 	<div
 		ref="containerRef"
 		class="absolute inset-0 overflow-hidden"
+		:class="containerCursor"
 		@pointermove="onPointerMove"
 		@pointerup="onPointerUp"
 		@pointerleave="onPointerUp"
@@ -113,34 +126,53 @@ function overlayStyle() {
 			:style="overlayStyle()"
 			@pointerdown.stop="onPointerDown($event, 'move')"
 		>
-			<!-- Clear inner so the video shows through -->
-			<div class="absolute inset-0 bg-transparent" />
+			<!-- Corner handles (z-30 so they sit above edge strips) -->
+			<div
+				class="absolute w-3.5 h-3.5 bg-teal-400 rounded-sm z-30 cursor-nw-resize touch-none"
+				style="top: 0; left: 0; transform: translate(-50%, -50%)"
+				@pointerdown.stop="onPointerDown($event, 'tl')"
+			/>
+			<div
+				class="absolute w-3.5 h-3.5 bg-teal-400 rounded-sm z-30 cursor-ne-resize touch-none"
+				style="top: 0; right: 0; transform: translate(50%, -50%)"
+				@pointerdown.stop="onPointerDown($event, 'tr')"
+			/>
+			<div
+				class="absolute w-3.5 h-3.5 bg-teal-400 rounded-sm z-30 cursor-sw-resize touch-none"
+				style="bottom: 0; left: 0; transform: translate(-50%, 50%)"
+				@pointerdown.stop="onPointerDown($event, 'bl')"
+			/>
+			<div
+				class="absolute w-3.5 h-3.5 bg-teal-400 rounded-sm z-30 cursor-se-resize touch-none"
+				style="bottom: 0; right: 0; transform: translate(50%, 50%)"
+				@pointerdown.stop="onPointerDown($event, 'br')"
+			/>
 
-			<!-- Corner handles -->
-			<template v-for="(handle, cls) in {
-				tl: 'top-0 left-0 cursor-nw-resize',
-				tr: 'top-0 right-0 cursor-ne-resize',
-				bl: 'bottom-0 left-0 cursor-sw-resize',
-				br: 'bottom-0 right-0 cursor-se-resize',
-			}" :key="handle">
-				<div
-					:class="`absolute w-3 h-3 bg-teal-400 rounded-sm -translate-x-1/2 -translate-y-1/2 ${cls}`"
-					@pointerdown.stop="onPointerDown($event, handle as any)"
-				/>
-			</template>
-
-			<!-- Edge handles -->
-			<template v-for="(handle, cls) in {
-				tc: 'top-0 left-1/2 cursor-n-resize',
-				bc: 'bottom-0 left-1/2 cursor-s-resize',
-				ml: 'top-1/2 left-0 cursor-w-resize',
-				mr: 'top-1/2 right-0 cursor-e-resize',
-			}" :key="handle">
-				<div
-					:class="`absolute w-2.5 h-2.5 bg-teal-300 rounded-sm -translate-x-1/2 -translate-y-1/2 ${cls}`"
-					@pointerdown.stop="onPointerDown($event, handle as any)"
-				/>
-			</template>
+			<!-- Full-edge strips (z-20, easier to grab than midpoint dots) -->
+			<!-- Top edge -->
+			<div
+				class="absolute top-0 left-3 right-3 h-3 cursor-n-resize z-20 touch-none"
+				style="transform: translateY(-50%)"
+				@pointerdown.stop="onPointerDown($event, 'tc')"
+			/>
+			<!-- Bottom edge -->
+			<div
+				class="absolute bottom-0 left-3 right-3 h-3 cursor-s-resize z-20 touch-none"
+				style="transform: translateY(50%)"
+				@pointerdown.stop="onPointerDown($event, 'bc')"
+			/>
+			<!-- Left edge -->
+			<div
+				class="absolute left-0 top-3 bottom-3 w-3 cursor-w-resize z-20 touch-none"
+				style="transform: translateX(-50%)"
+				@pointerdown.stop="onPointerDown($event, 'ml')"
+			/>
+			<!-- Right edge -->
+			<div
+				class="absolute right-0 top-3 bottom-3 w-3 cursor-e-resize z-20 touch-none"
+				style="transform: translateX(50%)"
+				@pointerdown.stop="onPointerDown($event, 'mr')"
+			/>
 		</div>
 	</div>
 </template>

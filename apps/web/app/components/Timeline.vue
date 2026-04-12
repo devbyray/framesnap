@@ -46,17 +46,16 @@ function timeToClientX(t: number): number {
 // ── Pointer handlers on the TRACK div ────────────────────────────────────
 function onTrackPointerDown(e: PointerEvent): void {
 	if (!props.gifMode) return // photo mode handled by click only
-	if (props.gifStart == null || props.gifEnd == null) return // no handles yet
+	if (props.gifEnd == null) return // no end handle yet
 
-	const distStart = Math.abs(e.clientX - timeToClientX(props.gifStart))
-	const distEnd   = Math.abs(e.clientX - timeToClientX(props.gifEnd))
+	// In GIF mode only the END handle is draggable (start = playhead, not user-adjustable).
+	const distEnd = Math.abs(e.clientX - timeToClientX(props.gifEnd))
 
-	if (distStart < HANDLE_HIT_PX || distEnd < HANDLE_HIT_PX) {
-		activeHandle = distStart <= distEnd ? 'start' : 'end'
+	if (distEnd < HANDLE_HIT_PX) {
+		activeHandle = 'end'
 		dragMoved = false
-		// Capture so events keep coming even when cursor leaves the element.
 		trackRef.value!.setPointerCapture(e.pointerId)
-		e.preventDefault() // also suppresses the subsequent click event
+		e.preventDefault()
 	}
 }
 
@@ -88,22 +87,15 @@ function onTrackPointerUp(): void {
 	activeHandle = null
 }
 
-// ── Click: seek (photo mode) or set initial range (GIF mode) ──────────────
+// ── Click: seek in both photo and GIF mode ────────────────────────────────
 function onTrackClick(e: MouseEvent): void {
 	// If a handle drag just finished, ignore this synthetic click.
 	if (dragMoved) {
 		dragMoved = false
 		return
 	}
-
-	if (props.gifMode) {
-		const start = clientXToTime(e.clientX)
-		const end = Math.min(props.duration, start + 5)
-		emit('update:gifStart', start)
-		emit('update:gifEnd', end)
-	} else {
-		emit('seek', clientXToTime(e.clientX))
-	}
+	// In both modes, click = seek. In GIF mode the range will auto-update via editor.vue watcher.
+	emit('seek', clientXToTime(e.clientX))
 }
 
 function onKeyDown(e: KeyboardEvent): void {
@@ -158,7 +150,7 @@ function formatTime(t: number): string {
 				marker
 			</span>
 			<span v-else class="text-teal-400/80">
-				{{ gifStart == null ? 'Click to set range' : 'Drag handles to adjust' }}
+				{{ gifStart == null ? 'Seek to position' : 'Drag end handle · seek to reposition' }}
 			</span>
 			<span>{{ formatTime(duration) }}</span>
 		</div>
@@ -190,16 +182,6 @@ function formatTime(t: number): string {
 
 			<!-- GIF mode overlays -->
 			<template v-if="gifMode">
-				<!-- Initial hint -->
-				<div
-					v-if="gifStart == null"
-					class="absolute inset-0 flex items-center justify-center pointer-events-none z-10"
-				>
-					<span class="text-xs text-white/60 bg-black/40 px-3 py-1 rounded-full">
-						Click to start selecting a range
-					</span>
-				</div>
-
 				<template v-if="gifSelectionStyle">
 					<!-- Dark mask everywhere -->
 					<div class="absolute inset-0 bg-black/50 pointer-events-none z-20" />
@@ -220,14 +202,7 @@ function formatTime(t: number): string {
 						</span>
 					</div>
 
-					<!-- Start handle (visual only — hit detection is in onTrackPointerDown) -->
-					<div
-						class="absolute top-0 bottom-0 w-2 -translate-x-1/2 rounded-sm shadow-lg pointer-events-none z-30"
-						:class="atLimit ? 'bg-amber-400' : 'bg-teal-400'"
-						:style="{ left: timePct(gifStart!) }"
-					/>
-
-					<!-- End handle -->
+					<!-- End handle only — start is always the playhead (white scrubber) -->
 					<div
 						class="absolute top-0 bottom-0 w-2 -translate-x-1/2 rounded-sm shadow-lg pointer-events-none z-30"
 						:class="atLimit ? 'bg-amber-400' : 'bg-teal-400'"

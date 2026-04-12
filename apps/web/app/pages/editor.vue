@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { shallowRef } from 'vue'
+import { shallowRef, ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import ImageOptionsPanel from '~/components/ImageOptionsPanel.vue'
 import CropOverlay from '~/components/CropOverlay.vue'
 import { useSettings } from '~/composables/useSettings'
 import { useImageOptions } from '~/composables/useImageOptions'
+import { MAX_GIF_DURATION } from '~/composables/useGif'
 
 const route = useRoute()
 const router = useRouter()
@@ -33,6 +34,7 @@ type EditorMode = 'photo' | 'gif'
 const mode = ref<EditorMode>('photo')
 
 function switchMode(m: EditorMode): void {
+	if (m === 'gif') gifWindowDuration.value = MAX_GIF_DURATION
 	mode.value = m
 }
 
@@ -41,6 +43,21 @@ const { markers, addMarker, removeMarker } = useMarkers()
 const { currentTime, thumbnailStripUrl, isFetchingStrip, previewFrameUrl, isFetchingFrame, setCurrentTime, loadThumbnailStrip, loadFramePreview } = useTimeline()
 const { isExporting, exportError, exportFrames } = useExport()
 const { gifRange, quality, isGenerating, gifUrl, error: gifError, rangeDuration, setRange, clearRange, setQuality, generateGif } = useGif()
+
+// ---- GIF window auto-follow ----
+// Tracks how wide the GIF window is; starts at max, can be shrunk by dragging end handle.
+const gifWindowDuration = ref(MAX_GIF_DURATION)
+
+/** Slide the GIF window to currentTime, keeping the stored duration. */
+function updateGifFromPlayhead(): void {
+	const start = currentTime.value
+	const end   = Math.min(duration.value, start + gifWindowDuration.value)
+	setRange(start, end)
+}
+
+watch([currentTime, mode], () => {
+	if (mode.value === 'gif') updateGifFromPlayhead()
+})
 
 // ---- Video ----
 const duration = ref(0)
@@ -102,12 +119,10 @@ async function onExport(): Promise<void> {
 }
 
 // ---- GIF ----
-function onGifStart(v: number): void {
-	setRange(v, gifRange.value?.end ?? Math.min(duration.value, v + 5))
-}
-
+/** End handle dragged — update stored window duration, keep start at playhead. */
 function onGifEnd(v: number): void {
-	setRange(gifRange.value?.start ?? Math.max(0, v - 5), v)
+	gifWindowDuration.value = Math.max(0.1, v - currentTime.value)
+	setRange(currentTime.value, v)
 }
 
 async function onGenerateGif(): Promise<void> {
@@ -178,7 +193,6 @@ async function onGenerateGif(): Promise<void> {
 					:gif-end="gifRange?.end ?? null"
 					@seek="onSeek"
 					@add-marker="onAddMarker"
-					@update:gif-start="onGifStart"
 					@update:gif-end="onGifEnd"
 				/>
 
@@ -217,7 +231,7 @@ async function onGenerateGif(): Promise<void> {
 				<template v-else>
 					<div>
 						<p class="text-sm font-medium text-[var(--color-text-primary)] mb-1">Animated GIF</p>
-						<p class="text-xs text-[var(--color-text-muted)]">Select up to 10 seconds on the timeline below</p>
+						<p class="text-xs text-[var(--color-text-muted)]">Seek to set start · drag end handle to adjust duration (max 10s)</p>
 					</div>
 					<div class="border-t border-[var(--color-border)]" />
 					<GifControls
@@ -231,8 +245,8 @@ async function onGenerateGif(): Promise<void> {
 						:end="gifRange?.end ?? 0"
 						:video-duration="duration"
 						@update:quality="setQuality"
-						@update:start="(v) => setRange(v, gifRange?.end ?? 0)"
-						@update:end="(v) => setRange(gifRange?.start ?? 0, v)"
+						@update:start="(v) => { onSeek(v); }"
+						@update:end="onGifEnd"
 						@generate="onGenerateGif"
 					/>
 					<button
