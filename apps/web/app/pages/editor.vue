@@ -4,6 +4,7 @@ import ImageOptionsPanel from '~/components/ImageOptionsPanel.vue'
 import CropOverlay from '~/components/CropOverlay.vue'
 import WatermarkOverlay from '~/components/WatermarkOverlay.vue'
 import PhotoEditPanel from '~/components/PhotoEditPanel.vue'
+import MarkerFrameGrid from '~/components/MarkerFrameGrid.vue'
 import { useSettings } from '~/composables/useSettings'
 import { useImageOptions } from '~/composables/useImageOptions'
 import { usePhotoEdit } from '~/composables/usePhotoEdit'
@@ -26,6 +27,11 @@ onMounted(() => {
 	fetchSettings().then((s) => {
 		imageOptions.value = useImageOptions(s)
 	})
+	// Initialize mode from URL query (e.g. ?mode=edit from photo upload flow).
+	const queryMode = route.query.mode as string | undefined
+	if (queryMode === 'edit' || queryMode === 'gif' || queryMode === 'photo') {
+		mode.value = queryMode
+	}
 })
 
 onUnmounted(() => {
@@ -45,6 +51,26 @@ const mode = ref<EditorMode>('photo')
 function switchMode(m: EditorMode): void {
 	if (m === 'gif') gifWindowDuration.value = MAX_GIF_DURATION
 	mode.value = m
+}
+
+// ---- Marker frame previews ----
+/** Maps marker.id → blob URL of the extracted frame preview. */
+const markerPreviews = ref<Record<string, string>>({})
+
+async function fetchMarkerPreview(markerId: string, time: number): Promise<void> {
+	if (!sessionId.value || markerPreviews.value[markerId]) return
+	try {
+		const resp = await fetch(
+			`${config.public.apiBase}/api/frame/${sessionId.value}?t=${time.toFixed(6)}`
+		)
+		if (!resp.ok) return
+		const blob = await resp.blob()
+		const existing = markerPreviews.value[markerId]
+		if (existing) URL.revokeObjectURL(existing)
+		markerPreviews.value = { ...markerPreviews.value, [markerId]: URL.createObjectURL(blob) }
+	} catch {
+		// Non-fatal — grid will show spinner for this marker.
+	}
 }
 
 // ---- Composables ----
@@ -90,7 +116,7 @@ function onGlobalKeyDown(e: KeyboardEvent): void {
 	// M key — add marker at current playback position (photo mode only)
 	if (e.key.toLowerCase() === 'm' && mode.value === 'photo') {
 		e.preventDefault()
-		addMarker(currentTime.value)
+		onAddMarker(currentTime.value)
 		return
 	}
 
@@ -126,6 +152,17 @@ async function onSeek(t: number): Promise<void> {
 
 function onAddMarker(t: number): void {
 	addMarker(t)
+	// Find the newly added marker and fetch its preview.
+	const marker = markers.value.find(m => Math.abs(m.time - t) < 0.01)
+	if (marker) fetchMarkerPreview(marker.id, marker.time)
+}
+
+function onRemoveMarker(id: string): void {
+	const url = markerPreviews.value[id]
+	if (url) URL.revokeObjectURL(url)
+	const { [id]: _removed, ...rest } = markerPreviews.value
+	markerPreviews.value = rest
+	removeMarker(id)
 }
 
 async function onExport(): Promise<void> {
@@ -188,8 +225,11 @@ async function onGenerateGif(): Promise<void> {
 			</div>
 		</header>
 
-		<!-- Main editor grid -->
-		<div class="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-6">
+		<!-- Main editor grid — in edit mode, video/timeline are hidden and grid goes full-width -->
+		<div
+			v-if="mode !== 'edit'"
+			class="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-6"
+		>
 			<!-- Left: player + timeline -->
 			<div class="flex flex-col gap-4">
 				<!-- Video wrapper — position:relative so CropOverlay can sit on top -->
@@ -240,20 +280,17 @@ async function onGenerateGif(): Promise<void> {
 					@update:gif-end="onGifEnd"
 				/>
 
-				<!-- Frame preview (photo mode only) -->
-				<div v-if="mode === 'photo' && (previewFrameUrl || isFetchingFrame)" class="flex flex-col gap-2">
-					<p class="text-xs text-[var(--color-text-muted)]">Frame preview</p>
-					<div class="rounded-lg overflow-hidden border border-[var(--color-border)] bg-black max-h-48 flex items-center justify-center">
-						<img v-if="previewFrameUrl && !isFetchingFrame" :src="previewFrameUrl" class="max-h-48 object-contain" alt="Frame preview" />
-						<svg v-else class="w-6 h-6 animate-spin text-[var(--color-text-muted)]" fill="none" viewBox="0 0 24 24">
-							<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
-							<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-						</svg>
-					</div>
-				</div>
+				<!-- Marker frame grid (photo mode, replaces single frame preview) -->
+				<MarkerFrameGrid
+					v-if="mode === 'photo'"
+					:markers="markers"
+					:preview-urls="markerPreviews"
+					@seek="onSeek"
+					@remove="onRemoveMarker"
+				/>
 			</div>
 
-			<!-- Right: context-sensitive sidebar -->
+			<!-- Right: context-sensitive sidebar (photo + gif modes) -->
 			<aside class="flex flex-col gap-6">
 				<!-- Photo mode sidebar -->
 				<template v-if="mode === 'photo'">
@@ -264,7 +301,7 @@ async function onGenerateGif(): Promise<void> {
 						<MarkerList
 							:markers="markers"
 							@seek="(t) => onSeek(t)"
-							@remove="removeMarker"
+							@remove="onRemoveMarker"
 						/>
 					</div>
 					<div class="border-t border-[var(--color-border)]" />
@@ -277,7 +314,7 @@ async function onGenerateGif(): Promise<void> {
 				</template>
 
 				<!-- GIF mode sidebar -->
-				<template v-else-if="mode === 'gif'">
+				<template v-else>
 					<div>
 						<p class="text-sm font-medium text-[var(--color-text-primary)] mb-1">Animated GIF</p>
 						<p class="text-xs text-[var(--color-text-muted)]">Seek to set start · drag end handle to adjust duration (max 10s)</p>
@@ -307,24 +344,34 @@ async function onGenerateGif(): Promise<void> {
 					</button>
 				</template>
 
-				<!-- Edit Photos mode sidebar -->
-				<template v-else>
-					<div>
-						<p class="text-sm font-medium text-[var(--color-text-primary)] mb-1">Edit Photos</p>
-						<p class="text-xs text-[var(--color-text-muted)]">Upload photos or add extracted frames, then export with crop &amp; watermark</p>
-					</div>
-					<div class="border-t border-[var(--color-border)]" />
-					<PhotoEditPanel
-						:photo-edit="photoEdit"
-						:image-options="imageOptions"
-						:session-id="sessionId ?? null"
-						:current-time="currentTime"
-						:frame-preview-url="previewFrameUrl"
-					/>
-				</template>
-
 				<!-- Image options (crop/resolution/watermark) — always visible -->
 				<div class="border-t border-[var(--color-border)]" />
+				<div>
+					<p class="text-sm font-semibold text-[var(--color-text-primary)] mb-3">Output Options</p>
+					<ImageOptionsPanel :options="imageOptions" :session-id="sessionId ?? null" />
+				</div>
+			</aside>
+		</div>
+
+		<!-- Edit Photos mode — full-width, no video player or timeline -->
+		<div v-else class="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6">
+			<!-- Main: photo grid -->
+			<div class="flex flex-col gap-4">
+				<div>
+					<p class="text-sm font-medium text-[var(--color-text-primary)] mb-1">Edit Photos</p>
+					<p class="text-xs text-[var(--color-text-muted)]">Upload photos or add extracted frames, then export with crop &amp; watermark applied</p>
+				</div>
+				<PhotoEditPanel
+					:photo-edit="photoEdit"
+					:image-options="imageOptions"
+					:session-id="sessionId ?? null"
+					:current-time="currentTime"
+					:frame-preview-url="previewFrameUrl"
+				/>
+			</div>
+
+			<!-- Sidebar: output options only -->
+			<aside class="flex flex-col gap-6">
 				<div>
 					<p class="text-sm font-semibold text-[var(--color-text-primary)] mb-3">Output Options</p>
 					<ImageOptionsPanel :options="imageOptions" :session-id="sessionId ?? null" />

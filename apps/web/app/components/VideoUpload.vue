@@ -1,28 +1,47 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 
-const ACCEPTED_TYPES = ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-msvideo', 'video/x-matroska']
-const ACCEPTED_EXT = ['.mp4', '.mov', '.webm', '.avi', '.mkv']
+const VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-msvideo', 'video/x-matroska']
+const VIDEO_EXT = ['.mp4', '.mov', '.webm', '.avi', '.mkv']
+const IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic']
+const IMAGE_EXT = ['.jpg', '.jpeg', '.png', '.webp', '.heic']
+const ALL_EXT = [...VIDEO_EXT, ...IMAGE_EXT]
 
 const emit = defineEmits<{
+	/** Single video file uploaded */
 	uploaded: [file: File]
+	/** One or more image files uploaded */
+	uploadedImages: [files: File[]]
 }>()
 
 const isDragging = ref(false)
 const validationError = ref<string | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 
-function validate(file: File): boolean {
-	validationError.value = null
-	if (!ACCEPTED_TYPES.includes(file.type) && !ACCEPTED_EXT.some((ext) => file.name.toLowerCase().endsWith(ext))) {
-		validationError.value = `Unsupported format. Accepted: ${ACCEPTED_EXT.join(', ')}`
-		return false
-	}
-	return true
+function isVideo(file: File): boolean {
+	return VIDEO_TYPES.includes(file.type) || VIDEO_EXT.some(ext => file.name.toLowerCase().endsWith(ext))
 }
 
-function handleFile(file: File): void {
-	if (validate(file)) emit('uploaded', file)
+function isImage(file: File): boolean {
+	return IMAGE_TYPES.includes(file.type) || IMAGE_EXT.some(ext => file.name.toLowerCase().endsWith(ext))
+}
+
+function handleFiles(files: File[]): void {
+	validationError.value = null
+	const invalid = files.filter(f => !isVideo(f) && !isImage(f))
+	if (invalid.length) {
+		validationError.value = `Unsupported format. Accepted: ${ALL_EXT.join(', ')}`
+		return
+	}
+	const images = files.filter(f => isImage(f))
+	const videos = files.filter(f => isVideo(f))
+
+	if (images.length > 0) {
+		emit('uploadedImages', images)
+	} else if (videos.length > 0) {
+		// Only take the first video (multi-video not supported).
+		emit('uploaded', videos[0]!)
+	}
 }
 
 function openPicker(): void {
@@ -31,16 +50,15 @@ function openPicker(): void {
 
 function onDrop(e: DragEvent): void {
 	isDragging.value = false
-	const file = e.dataTransfer?.files[0]
-	if (file) handleFile(file)
+	const files = Array.from(e.dataTransfer?.files ?? [])
+	if (files.length) handleFiles(files)
 }
 
 function onInput(e: Event): void {
 	const input = e.target as HTMLInputElement
-	const file = input.files?.[0]
-	// Reset so the same file can be selected again without needing to pick a different one first
+	const files = Array.from(input.files ?? [])
 	input.value = ''
-	if (file) handleFile(file)
+	if (files.length) handleFiles(files)
 }
 </script>
 
@@ -51,13 +69,12 @@ function onInput(e: Event): void {
 		@dragleave.prevent="isDragging = false"
 		@drop.prevent="onDrop"
 	>
-		<!-- Hidden file input — triggered programmatically to avoid first-click issues
-		     with the implicit label→input association pattern -->
 		<input
 			ref="fileInputRef"
 			type="file"
 			class="sr-only"
-			:accept="ACCEPTED_EXT.join(',')"
+			:accept="ALL_EXT.join(',')"
+			multiple
 			@change="onInput"
 		/>
 
@@ -77,7 +94,8 @@ function onInput(e: Event): void {
 			<span class="text-sm text-[var(--color-text-muted)]">
 				<span class="text-[var(--color-accent)] font-medium">Click to upload</span> or drag & drop
 			</span>
-			<span class="text-xs text-[var(--color-text-muted)] mt-1">{{ ACCEPTED_EXT.join(', ') }}</span>
+			<span class="text-xs text-[var(--color-text-muted)] mt-1">Videos: {{ VIDEO_EXT.join(', ') }}</span>
+			<span class="text-xs text-[var(--color-text-muted)]">Photos: {{ IMAGE_EXT.join(', ') }}</span>
 		</button>
 
 		<p v-if="validationError" class="text-sm text-[var(--color-danger)]">{{ validationError }}</p>

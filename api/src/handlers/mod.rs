@@ -2,6 +2,7 @@ pub mod cleanup;
 pub mod export;
 pub mod frame;
 pub mod gif;
+pub mod photo_session;
 pub mod photos;
 pub mod settings;
 pub mod stream;

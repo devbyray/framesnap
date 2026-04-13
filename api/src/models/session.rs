@@ -24,6 +24,9 @@ pub struct VideoSession {
 	/// Photos uploaded directly for the photo-edit mode.
 	#[serde(default)]
 	pub uploaded_photos: Vec<UploadedPhoto>,
+	/// True when the session was created for photo editing (no video file).
+	#[serde(default)]
+	pub is_photo_only: bool,
 }
 
 /// Thread-safe in-memory session store.

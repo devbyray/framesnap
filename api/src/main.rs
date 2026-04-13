@@ -107,6 +107,7 @@ async fn main() -> std::io::Result<()> {
 				web::delete().to(handlers::cleanup::delete_session),
 			)
 			.route("/api/settings", web::get().to(handlers::settings::get_settings))
+			.route("/api/photo-session", web::post().to(handlers::photo_session::create_photo_session))
 			.route(
 				"/api/session/{session_id}/watermark",
 				web::post().to(handlers::watermark::upload_watermark),
