@@ -3,8 +3,10 @@ import { shallowRef, ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import ImageOptionsPanel from '~/components/ImageOptionsPanel.vue'
 import CropOverlay from '~/components/CropOverlay.vue'
 import WatermarkOverlay from '~/components/WatermarkOverlay.vue'
+import PhotoEditPanel from '~/components/PhotoEditPanel.vue'
 import { useSettings } from '~/composables/useSettings'
 import { useImageOptions } from '~/composables/useImageOptions'
+import { usePhotoEdit } from '~/composables/usePhotoEdit'
 import { MAX_GIF_DURATION } from '~/composables/useGif'
 
 const route = useRoute()
@@ -37,7 +39,7 @@ const watermarkPreviewUrl = computed(() => {
 })
 
 // ---- Mode toggle ----
-type EditorMode = 'photo' | 'gif'
+type EditorMode = 'photo' | 'gif' | 'edit'
 const mode = ref<EditorMode>('photo')
 
 function switchMode(m: EditorMode): void {
@@ -48,6 +50,8 @@ function switchMode(m: EditorMode): void {
 // ---- Composables ----
 const { markers, addMarker, removeMarker } = useMarkers()
 const { currentTime, thumbnailStripUrl, isFetchingStrip, previewFrameUrl, isFetchingFrame, setCurrentTime, loadThumbnailStrip, loadFramePreview } = useTimeline()
+
+const photoEdit = usePhotoEdit()
 const { isExporting, exportError, exportFrames } = useExport()
 const { gifRange, quality, isGenerating, gifUrl, error: gifError, rangeDuration, setRange, clearRange, setQuality, generateGif } = useGif()
 
@@ -174,6 +178,13 @@ async function onGenerateGif(): Promise<void> {
 				>
 					🎞 GIF
 				</button>
+				<button
+					class="px-3 py-1.5 rounded text-sm font-medium transition-colors"
+					:class="mode === 'edit' ? 'bg-purple-600 text-white' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]'"
+					@click="switchMode('edit')"
+				>
+					🖼 Edit Photos
+				</button>
 			</div>
 		</header>
 
@@ -208,6 +219,10 @@ async function onGenerateGif(): Promise<void> {
 						:image-size="imageOptions.watermarkImageSize.value"
 						:image-url="watermarkPreviewUrl"
 						:clip-rect="imageOptions.cropEnabled.value ? imageOptions.crop.value : null"
+						:bg-color="imageOptions.watermarkBgColor.value"
+						:text-opacity="imageOptions.watermarkTextOpacity.value"
+						:bg-opacity="imageOptions.watermarkBgOpacity.value"
+						:image-opacity="imageOptions.watermarkImageOpacity.value"
 					/>
 				</div>
 
@@ -262,7 +277,7 @@ async function onGenerateGif(): Promise<void> {
 				</template>
 
 				<!-- GIF mode sidebar -->
-				<template v-else>
+				<template v-else-if="mode === 'gif'">
 					<div>
 						<p class="text-sm font-medium text-[var(--color-text-primary)] mb-1">Animated GIF</p>
 						<p class="text-xs text-[var(--color-text-muted)]">Seek to set start · drag end handle to adjust duration (max 10s)</p>
@@ -290,6 +305,22 @@ async function onGenerateGif(): Promise<void> {
 					>
 						✕ Clear selection
 					</button>
+				</template>
+
+				<!-- Edit Photos mode sidebar -->
+				<template v-else>
+					<div>
+						<p class="text-sm font-medium text-[var(--color-text-primary)] mb-1">Edit Photos</p>
+						<p class="text-xs text-[var(--color-text-muted)]">Upload photos or add extracted frames, then export with crop &amp; watermark</p>
+					</div>
+					<div class="border-t border-[var(--color-border)]" />
+					<PhotoEditPanel
+						:photo-edit="photoEdit"
+						:image-options="imageOptions"
+						:session-id="sessionId ?? null"
+						:current-time="currentTime"
+						:frame-preview-url="previewFrameUrl"
+					/>
 				</template>
 
 				<!-- Image options (crop/resolution/watermark) — always visible -->

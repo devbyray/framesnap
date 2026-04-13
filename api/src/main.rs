@@ -111,6 +111,22 @@ async fn main() -> std::io::Result<()> {
 				"/api/session/{session_id}/watermark",
 				web::post().to(handlers::watermark::upload_watermark),
 			)
+			.route(
+				"/api/session/{session_id}/photos",
+				web::post().to(handlers::photos::upload_photos),
+			)
+			.route(
+				"/api/session/{session_id}/photos",
+				web::get().to(handlers::photos::list_photos),
+			)
+			.route(
+				"/api/session/{session_id}/photos/{photo_id}",
+				web::delete().to(handlers::photos::delete_photo),
+			)
+			.route(
+				"/api/session/{session_id}/export-photos",
+				web::post().to(handlers::photos::export_photos),
+			)
 	})
 	.bind("0.0.0.0:8080")?
 	.run()

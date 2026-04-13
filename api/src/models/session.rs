@@ -3,6 +3,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 
+/// Metadata about a directly uploaded photo (not extracted from video).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UploadedPhoto {
+	pub id: String,
+	pub file_path: PathBuf,
+	pub width: u32,
+	pub height: u32,
+}
+
 /// Metadata about an uploaded video session.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VideoSession {
@@ -12,6 +21,9 @@ pub struct VideoSession {
 	pub width: u32,
 	pub height: u32,
 	pub created_at: u64,
+	/// Photos uploaded directly for the photo-edit mode.
+	#[serde(default)]
+	pub uploaded_photos: Vec<UploadedPhoto>,
 }
 
 /// Thread-safe in-memory session store.

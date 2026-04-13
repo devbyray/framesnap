@@ -194,7 +194,7 @@ function toggleSection(section: 'crop' | 'resolution' | 'watermark') {
 						</label>
 						<div class="flex gap-2 items-end">
 							<label class="flex flex-col gap-0.5 flex-1">
-								<span class="text-xs text-neutral-400">Color</span>
+								<span class="text-xs text-neutral-400">Text color</span>
 								<input
 									type="color"
 									class="w-full h-8 rounded cursor-pointer bg-neutral-700 border border-neutral-600"
@@ -212,6 +212,39 @@ function toggleSection(section: 'crop' | 'resolution' | 'watermark') {
 								/>
 							</label>
 						</div>
+						<label class="flex flex-col gap-0.5">
+							<span class="text-xs text-neutral-400">Text opacity</span>
+							<div class="flex items-center gap-2">
+								<input
+									type="range" min="0" max="100" step="1"
+									class="flex-1 accent-teal-500"
+									:value="options.watermarkTextOpacity.value"
+									@input="options.watermarkTextOpacity.value = parseInt(($event.target as HTMLInputElement).value)"
+								/>
+								<span class="text-xs text-neutral-300 w-8 text-right">{{ options.watermarkTextOpacity.value }}%</span>
+							</div>
+						</label>
+						<label class="flex flex-col gap-0.5">
+							<span class="text-xs text-neutral-400">Background color</span>
+							<input
+								type="color"
+								class="w-full h-8 rounded cursor-pointer bg-neutral-700 border border-neutral-600"
+								:value="options.watermarkBgColor.value"
+								@input="options.watermarkBgColor.value = ($event.target as HTMLInputElement).value"
+							/>
+						</label>
+						<label class="flex flex-col gap-0.5">
+							<span class="text-xs text-neutral-400">Background opacity</span>
+							<div class="flex items-center gap-2">
+								<input
+									type="range" min="0" max="100" step="1"
+									class="flex-1 accent-teal-500"
+									:value="options.watermarkBgOpacity.value"
+									@input="options.watermarkBgOpacity.value = parseInt(($event.target as HTMLInputElement).value)"
+								/>
+								<span class="text-xs text-neutral-300 w-8 text-right">{{ options.watermarkBgOpacity.value }}%</span>
+							</div>
+						</label>
 					</template>
 
 					<!-- Image options -->
@@ -249,6 +282,18 @@ function toggleSection(section: 'crop' | 'resolution' | 'watermark') {
 								<span class="text-xs text-neutral-300 w-8 text-right">
 									{{ options.watermarkImageSize.value }}%
 								</span>
+							</div>
+						</label>
+						<label class="flex flex-col gap-0.5">
+							<span class="text-xs text-neutral-400">Image opacity</span>
+							<div class="flex items-center gap-2">
+								<input
+									type="range" min="0" max="100" step="1"
+									class="flex-1 accent-teal-500"
+									:value="options.watermarkImageOpacity.value"
+									@input="options.watermarkImageOpacity.value = parseInt(($event.target as HTMLInputElement).value)"
+								/>
+								<span class="text-xs text-neutral-300 w-8 text-right">{{ options.watermarkImageOpacity.value }}%</span>
 							</div>
 						</label>
 					</template>

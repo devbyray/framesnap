@@ -23,6 +23,14 @@ export interface WatermarkConfig {
 	/** PNG watermark size as a percentage of the video width (1–100). Default 15. */
 	imageSize?: number
 	position: WatermarkPosition
+	/** Background color for text watermark box (hex). Default #000000. */
+	backgroundColor?: string
+	/** Text opacity 0–100. Default 85. */
+	textOpacity?: number
+	/** Background box opacity 0–100. Default 40. */
+	backgroundOpacity?: number
+	/** Image watermark opacity 0–100. Default 100. */
+	imageOpacity?: number
 }
 
 export interface ProcessingOptions {
@@ -66,6 +74,12 @@ export function useImageOptions(settings: AppSettings | null) {
 	const watermarkPngFile = ref<File | null>(null)
 	const isUploadingWatermark = ref(false)
 	const watermarkUploadError = ref<string | null>(null)
+
+	// Opacity & color controls
+	const watermarkBgColor = ref('#000000')
+	const watermarkTextOpacity = ref(85)
+	const watermarkBgOpacity = ref(40)
+	const watermarkImageOpacity = ref(100)
 
 	// If the server locks the watermark, users cannot disable it.
 	const watermarkLocked = computed(() => settings?.watermarkLocked ?? false)
@@ -112,6 +126,10 @@ export function useImageOptions(settings: AppSettings | null) {
 				margin: watermarkMargin.value,
 				imageSize: watermarkImageSize.value,
 				position: watermarkPosition.value,
+				backgroundColor: watermarkBgColor.value,
+				textOpacity: watermarkTextOpacity.value,
+				backgroundOpacity: watermarkBgOpacity.value,
+				imageOpacity: watermarkImageOpacity.value,
 			}
 		}
 
@@ -139,6 +157,10 @@ export function useImageOptions(settings: AppSettings | null) {
 		isUploadingWatermark,
 		watermarkUploadError,
 		uploadWatermarkPng,
+		watermarkBgColor,
+		watermarkTextOpacity,
+		watermarkBgOpacity,
+		watermarkImageOpacity,
 		toProcessingOptions,
 	}
 }

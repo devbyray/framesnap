@@ -88,6 +88,7 @@ pub async fn upload(
 			width,
 			height,
 			created_at,
+			uploaded_photos: Vec::new(),
 		};
 
 		sessions.lock().unwrap().insert(session_id.clone(), session);

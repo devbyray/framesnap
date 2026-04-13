@@ -55,6 +55,9 @@ pub fn build_video_filters(
 				let color = wm.color.as_deref().unwrap_or("white");
 				let size = wm.font_size.unwrap_or(24);
 				let margin = wm.margin.unwrap_or(10);
+				let bg_color = wm.background_color.as_deref().unwrap_or("#000000");
+				let text_op = wm.text_opacity.unwrap_or(85) as f64 / 100.0;
+				let bg_op = wm.background_opacity.unwrap_or(40) as f64 / 100.0;
 				// Scale font_size and margin proportionally when effective output width
 				// is smaller than the native video width (e.g. for GIF exports).
 				let scale = if native_video_width > 0 {
@@ -68,8 +71,9 @@ pub fn build_video_filters(
 				// Escape single-quotes and colons that would break the filter string.
 				let esc = text.replace('\'', "\u{2019}").replace(':', "-");
 				let dt = format!(
-					"drawtext=text='{esc}':fontcolor={color}:fontsize={scaled_size}:\
-					 x={x}:y={y}:box=1:boxcolor=black@0.4:boxborderw=4"
+					"drawtext=text='{esc}':fontcolor={color}@{text_op:.2}:\
+					 fontsize={scaled_size}:x={x}:y={y}:\
+					 box=1:boxcolor={bg_color}@{bg_op:.2}:boxborderw=4"
 				);
 				let vf = if base.is_empty() { dt } else { format!("{base},{dt}") };
 				(None, "-vf", vf)
@@ -78,6 +82,7 @@ pub fn build_video_filters(
 				if let Some(img) = &wm.image_path {
 					let margin = wm.margin.unwrap_or(10);
 					let size_pct = wm.image_size.unwrap_or(15);
+					let image_op = wm.image_opacity.unwrap_or(100);
 					// Scale margin proportionally to the effective output size.
 					let scale = if native_video_width > 0 {
 						effective_video_width as f64 / native_video_width as f64
@@ -89,15 +94,24 @@ pub fn build_video_filters(
 					// aspect ratio and rounds to an even number (safe for all codecs).
 					let target_px = ((effective_video_width as f64 * size_pct as f64) / 100.0) as u32;
 					let (x, y) = wm.position.overlay_coords(scaled_margin);
+
+					// Append alpha filter only when opacity is not 100%.
+					let wm_scale = if image_op < 100 {
+						let op = image_op as f64 / 100.0;
+						format!("[1:v]scale={target_px}:-2,format=rgba,colorchannelmixer=aa={op:.2}[wm_s]")
+					} else {
+						format!("[1:v]scale={target_px}:-2[wm_s]")
+					};
+
 					let fc = if base.is_empty() {
 						format!(
-							"[1:v]scale={target_px}:-2[wm_s];\
+							"{wm_scale};\
 							 [0:v][wm_s]overlay={x}:{y}[out]"
 						)
 					} else {
 						format!(
 							"[0:v]{base}[vid];\
-							 [1:v]scale={target_px}:-2[wm_s];\
+							 {wm_scale};\
 							 [vid][wm_s]overlay={x}:{y}[out]"
 						)
 					};
@@ -279,7 +293,52 @@ pub async fn extract_frames(
 	Ok(results)
 }
 
-// ── GIF generation ────────────────────────────────────────────────────────────
+// ── Still image processing ────────────────────────────────────────────────────
+
+/// Apply processing options (crop, scale, watermark) to a single still image.
+/// Unlike `extract_frame`, this does not seek — it processes the entire input.
+/// Used for the photo-edit mode where users upload photos directly.
+pub async fn process_image(
+	input: &Path,
+	output: &Path,
+	opts: &ProcessingOptions,
+	image_width: u32,
+) -> Result<()> {
+	let (wm_path, flag, filter) = build_video_filters(opts, "", image_width, image_width);
+
+	let mut cmd = Command::new("ffmpeg");
+	cmd.args(["-y", "-i"]);
+	cmd.arg(input);
+
+	if let Some(ref p) = wm_path {
+		cmd.arg("-i").arg(p);
+	}
+
+	if !filter.is_empty() {
+		cmd.args([flag, &filter]);
+		if flag == "-filter_complex" {
+			cmd.args(["-map", "[out]"]);
+		}
+	}
+
+	cmd.args(["-frames:v", "1", "-f", "image2", "-vcodec", "png"]);
+	cmd.arg(output);
+
+	let status = cmd
+		.stdin(Stdio::null())
+		.stdout(Stdio::null())
+		.stderr(Stdio::null())
+		.status()
+		.await?;
+
+	if !status.success() {
+		return Err(anyhow!("ffmpeg image processing failed for {:?}", input));
+	}
+
+	Ok(())
+}
+
+
 
 /// Generate an animated GIF from a clip segment.
 /// Uses a single-pass embedded palette for best quality.
@@ -408,6 +467,10 @@ mod tests {
 				font_size: Some(32),
 				margin: None,
 				image_size: None,
+				background_color: None,
+				text_opacity: None,
+				background_opacity: None,
+				image_opacity: None,
 				position: WatermarkPosition::BottomRight,
 				image_path: None,
 			}),
@@ -435,6 +498,10 @@ mod tests {
 				font_size: None,
 				margin: Some(40),
 				image_size: None,
+				background_color: None,
+				text_opacity: None,
+				background_opacity: None,
+				image_opacity: None,
 				position: WatermarkPosition::BottomRight,
 				image_path: None,
 			}),
@@ -461,6 +528,10 @@ mod tests {
 				font_size: Some(100),
 				margin: Some(30),
 				image_size: None,
+				background_color: None,
+				text_opacity: None,
+				background_opacity: None,
+				image_opacity: None,
 				position: WatermarkPosition::BottomRight,
 				image_path: None,
 			}),
@@ -484,6 +555,10 @@ mod tests {
 				font_size: Some(96),
 				margin: None,
 				image_size: None,
+				background_color: None,
+				text_opacity: None,
+				background_opacity: None,
+				image_opacity: None,
 				position: WatermarkPosition::BottomRight,
 				image_path: None,
 			}),
@@ -505,6 +580,10 @@ mod tests {
 				font_size: None,
 				margin: None,
 				image_size: None,
+				background_color: None,
+				text_opacity: None,
+				background_opacity: None,
+				image_opacity: None,
 				position: WatermarkPosition::BottomRight,
 				image_path: None,
 			}),
@@ -527,6 +606,10 @@ mod tests {
 				font_size: None,
 				margin: None,
 				image_size: None, // defaults to 15%
+				background_color: None,
+				text_opacity: None,
+				background_opacity: None,
+				image_opacity: None,
 				position: WatermarkPosition::BottomRight,
 				image_path: Some(PathBuf::from("/tmp/wm.png")),
 			}),
@@ -555,6 +638,10 @@ mod tests {
 				font_size: None,
 				margin: None,
 				image_size: Some(25),
+				background_color: None,
+				text_opacity: None,
+				background_opacity: None,
+				image_opacity: None,
 				position: WatermarkPosition::TopLeft,
 				image_path: Some(PathBuf::from("/tmp/wm.png")),
 			}),
@@ -577,6 +664,10 @@ mod tests {
 				font_size: None,
 				margin: None,
 				image_size: None,
+				background_color: None,
+				text_opacity: None,
+				background_opacity: None,
+				image_opacity: None,
 				position: WatermarkPosition::TopLeft,
 				image_path: None, // no path resolved
 			}),

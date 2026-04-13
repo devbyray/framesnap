@@ -71,15 +71,15 @@ impl WatermarkPosition {
 	}
 }
 
-impl Default for WatermarkPosition {
-	fn default() -> Self { Self::BottomRight }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum WatermarkType {
 	Text,
 	Image,
+}
+
+impl Default for WatermarkType {
+	fn default() -> Self { Self::Text }
 }
 
 /// Watermark configuration as received from the client.
@@ -97,11 +97,43 @@ pub struct WatermarkOptions {
 	pub margin: Option<u32>,
 	/// PNG watermark size as a percentage of the processed video width (1–100). Defaults to 15.
 	pub image_size: Option<u32>,
+	/// Background color for the text box (hex, e.g. "#000000"). Defaults to black.
+	pub background_color: Option<String>,
+	/// Text opacity 0–100. Defaults to 85.
+	pub text_opacity: Option<u32>,
+	/// Background box opacity 0–100. Defaults to 40.
+	pub background_opacity: Option<u32>,
+	/// Image watermark opacity 0–100. Defaults to 100 (fully opaque).
+	pub image_opacity: Option<u32>,
 	#[serde(default)]
 	pub position: WatermarkPosition,
 	/// Resolved server-side — not deserialised from client JSON.
 	#[serde(skip_deserializing)]
 	pub image_path: Option<PathBuf>,
+}
+
+impl Default for WatermarkPosition {
+	fn default() -> Self { Self::BottomRight }
+}
+
+impl Default for WatermarkOptions {
+	fn default() -> Self {
+		Self {
+			enabled: false,
+			wm_type: WatermarkType::default(),
+			text: None,
+			color: None,
+			font_size: None,
+			margin: None,
+			image_size: None,
+			background_color: None,
+			text_opacity: None,
+			background_opacity: None,
+			image_opacity: None,
+			position: WatermarkPosition::default(),
+			image_path: None,
+		}
+	}
 }
 
 /// All optional post-processing options attached to export / GIF requests.
