@@ -128,6 +128,30 @@ async fn main() -> std::io::Result<()> {
 				web::post().to(handlers::watermark::upload_watermark),
 			)
 			.route(
+				"/api/session/{session_id}/proposals",
+				web::get().to(handlers::session_state::get_proposals),
+			)
+			.route(
+				"/api/session/{session_id}/proposals",
+				web::put().to(handlers::session_state::save_proposals),
+			)
+			.route(
+				"/api/session/{session_id}/proposals",
+				web::delete().to(handlers::session_state::delete_proposals),
+			)
+			.route(
+				"/api/session/{session_id}/gif-slots",
+				web::get().to(handlers::session_state::get_gif_slots),
+			)
+			.route(
+				"/api/session/{session_id}/gif-slots",
+				web::put().to(handlers::session_state::save_gif_slots),
+			)
+			.route(
+				"/api/session/{session_id}/gif-slots/{slot_id}",
+				web::delete().to(handlers::session_state::delete_gif_slot),
+			)
+			.route(
 				"/api/session/{session_id}/photos",
 				web::post().to(handlers::photos::upload_photos),
 			)

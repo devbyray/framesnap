@@ -5,6 +5,7 @@ pub mod frame;
 pub mod gif;
 pub mod photo_session;
 pub mod photos;
+pub mod session_state;
 pub mod settings;
 pub mod stream;
 pub mod thumbnails;
