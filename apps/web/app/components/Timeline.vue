@@ -2,6 +2,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { MAX_GIF_DURATION } from '~/composables/useGif'
 import type { Marker } from '~/composables/useMarkers'
+import type { GifSlot } from '~/composables/useGifSlots'
 
 const props = defineProps<{
 	duration: number
@@ -10,6 +11,9 @@ const props = defineProps<{
 	thumbnailStripUrl: string | null
 	isFetchingStrip: boolean
 	gifMode?: boolean
+	/** Multi-slot mode — replaces gifStart/gifEnd when provided. */
+	gifSlots?: GifSlot[]
+	/** Legacy single-slot props (used when gifSlots is not provided). */
 	gifStart?: number | null
 	gifEnd?: number | null
 }>()
@@ -19,6 +23,8 @@ const emit = defineEmits<{
 	addMarker: [time: number]
 	'update:gifStart': [value: number]
 	'update:gifEnd': [value: number]
+	/** Emitted in multi-slot mode when the active slot's end handle is dragged. */
+	'update:gifSlotEnd': [id: string, value: number]
 }>()
 
 const trackRef = ref<HTMLDivElement | null>(null)
@@ -27,6 +33,8 @@ const trackRef = ref<HTMLDivElement | null>(null)
 type DragHandle = 'start' | 'end'
 let activeHandle: DragHandle | null = null
 let dragMoved = false
+/** ID of the slot being dragged (multi-slot mode only). */
+let draggingSlotId: string | null = null
 
 const HANDLE_HIT_PX = 18 // px radius for handle hit detection
 
@@ -45,14 +53,29 @@ function timeToClientX(t: number): number {
 
 // ── Pointer handlers on the TRACK div ────────────────────────────────────
 function onTrackPointerDown(e: PointerEvent): void {
-	if (!props.gifMode) return // photo mode handled by click only
-	if (props.gifEnd == null) return // no end handle yet
+	if (!props.gifMode) return
 
-	// In GIF mode only the END handle is draggable (start = playhead, not user-adjustable).
+	if (props.gifSlots) {
+		// Multi-slot mode: drag the end of the last slot.
+		const lastSlot = props.gifSlots.at(-1)
+		if (!lastSlot) return
+		const distEnd = Math.abs(e.clientX - timeToClientX(lastSlot.end))
+		if (distEnd < HANDLE_HIT_PX) {
+			activeHandle = 'end'
+			draggingSlotId = lastSlot.id
+			dragMoved = false
+			trackRef.value!.setPointerCapture(e.pointerId)
+			e.preventDefault()
+		}
+		return
+	}
+
+	// Legacy single-slot mode.
+	if (props.gifEnd == null) return
 	const distEnd = Math.abs(e.clientX - timeToClientX(props.gifEnd))
-
 	if (distEnd < HANDLE_HIT_PX) {
 		activeHandle = 'end'
+		draggingSlotId = null
 		dragMoved = false
 		trackRef.value!.setPointerCapture(e.pointerId)
 		e.preventDefault()
@@ -64,6 +87,18 @@ function onTrackPointerMove(e: PointerEvent): void {
 	dragMoved = true
 	const t = clientXToTime(e.clientX)
 
+	if (props.gifSlots && draggingSlotId) {
+		// Multi-slot mode: update the active slot's end.
+		const slot = props.gifSlots.find((s) => s.id === draggingSlotId)
+		if (!slot) return
+		const minEnd = slot.start + 0.05
+		const newEnd = Math.max(minEnd, Math.min(t, props.duration))
+		const maxEnd = Math.min(newEnd, slot.start + MAX_GIF_DURATION)
+		emit('update:gifSlotEnd', draggingSlotId, maxEnd)
+		return
+	}
+
+	// Legacy single-slot mode.
 	if (activeHandle === 'start') {
 		const maxStart = props.gifEnd != null
 			? Math.min(props.gifEnd - 0.05, props.duration)
@@ -85,6 +120,7 @@ function onTrackPointerMove(e: PointerEvent): void {
 
 function onTrackPointerUp(): void {
 	activeHandle = null
+	draggingSlotId = null
 }
 
 // ── Click: seek in both photo and GIF mode ────────────────────────────────
@@ -111,11 +147,16 @@ function timePct(t: number): string {
 	return props.duration > 0 ? `${(t / props.duration) * 100}%` : '0%'
 }
 
+/** Style for a single slot band (multi-slot or legacy). */
+function slotBandStyle(start: number, end: number): Record<string, string> {
+	const left  = props.duration > 0 ? (start / props.duration) * 100 : 0
+	const right = props.duration > 0 ? (end   / props.duration) * 100 : 0
+	return { left: `${left}%`, width: `${right - left}%` }
+}
+
 const gifSelectionStyle = computed(() => {
 	if (!props.gifMode || props.gifStart == null || props.gifEnd == null) return null
-	const left  = props.duration > 0 ? (props.gifStart / props.duration) * 100 : 0
-	const right = props.duration > 0 ? (props.gifEnd   / props.duration) * 100 : 0
-	return { left: `${left}%`, width: `${right - left}%` }
+	return slotBandStyle(props.gifStart, props.gifEnd)
 })
 
 const gifDuration = computed(() =>
@@ -123,6 +164,17 @@ const gifDuration = computed(() =>
 )
 
 const atLimit = computed(() => gifDuration.value >= MAX_GIF_DURATION - 0.05)
+
+/** Hint text for GIF mode header. */
+const gifHintText = computed(() => {
+	if (!props.gifMode) return ''
+	if (props.gifSlots) {
+		return props.gifSlots.length === 0
+			? 'Add a GIF clip from the sidebar'
+			: 'Drag end handle · seek to reposition'
+	}
+	return props.gifStart == null ? 'Seek to position' : 'Drag end handle · seek to reposition'
+})
 
 function markerLeft(time: number): number {
 	return props.duration > 0 ? (time / props.duration) * 100 : 0
@@ -150,7 +202,7 @@ function formatTime(t: number): string {
 				marker
 			</span>
 			<span v-else class="text-teal-400/80">
-				{{ gifStart == null ? 'Seek to position' : 'Drag end handle · seek to reposition' }}
+				{{ gifHintText }}
 			</span>
 			<span>{{ formatTime(duration) }}</span>
 		</div>
@@ -182,7 +234,40 @@ function formatTime(t: number): string {
 
 			<!-- GIF mode overlays -->
 			<template v-if="gifMode">
-				<template v-if="gifSelectionStyle">
+				<!-- Multi-slot mode -->
+				<template v-if="gifSlots">
+					<template v-if="gifSlots.length > 0">
+						<div class="absolute inset-0 bg-black/50 pointer-events-none z-20" />
+						<div
+							v-for="slot in gifSlots"
+							:key="slot.id"
+							class="absolute top-0 bottom-0 pointer-events-none z-20"
+							:class="
+								slot.end - slot.start >= MAX_GIF_DURATION - 0.05
+									? 'bg-amber-400/25 border-x-2 border-amber-400/80'
+									: 'bg-teal-400/25 border-x-2 border-teal-400/80'
+							"
+							:style="slotBandStyle(slot.start, slot.end)"
+						>
+							<span
+								class="absolute inset-0 flex items-center justify-center text-[11px] font-semibold pointer-events-none"
+								:class="slot.end - slot.start >= MAX_GIF_DURATION - 0.05 ? 'text-amber-200' : 'text-teal-200'"
+							>
+								{{ (slot.end - slot.start).toFixed(1) }}s
+							</span>
+							<!-- Draggable end handle only on the last slot -->
+							<div
+								v-if="slot === gifSlots.at(-1)"
+								class="absolute top-0 bottom-0 w-2 -translate-x-1/2 rounded-sm shadow-lg pointer-events-none z-30"
+								:class="slot.end - slot.start >= MAX_GIF_DURATION - 0.05 ? 'bg-amber-400' : 'bg-teal-400'"
+								:style="{ right: 0 }"
+							/>
+						</div>
+					</template>
+				</template>
+
+				<!-- Legacy single-slot mode -->
+				<template v-else-if="gifSelectionStyle">
 					<!-- Dark mask everywhere -->
 					<div class="absolute inset-0 bg-black/50 pointer-events-none z-20" />
 
