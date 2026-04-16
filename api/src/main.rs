@@ -1,3 +1,4 @@
+mod db;
 mod handlers;
 mod models;
 mod services;
@@ -15,6 +16,11 @@ async fn main() -> std::io::Result<()> {
 	tracing_subscriber::fmt()
 		.with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
 		.init();
+
+	let pool = db::init_pool()
+		.await
+		.expect("Failed to initialise SQLite database");
+	tracing::info!("SQLite database ready at {}", db::db_path().display());
 
 	let sessions = new_session_store();
 	let sessions_for_cleanup = sessions.clone();
@@ -66,6 +72,8 @@ async fn main() -> std::io::Result<()> {
 
 	tracing::info!("Starting server on http://0.0.0.0:8080");
 
+	let pool_data = web::Data::new(pool);
+
 	HttpServer::new(move || {
 		let cors = Cors::default()
 			.allow_any_origin()
@@ -77,6 +85,7 @@ async fn main() -> std::io::Result<()> {
 			.wrap(cors)
 			.wrap(middleware::Logger::default())
 			.app_data(web::Data::new(sessions.clone()))
+			.app_data(pool_data.clone())
 			// Configurable upload limit via FRAMESNAP_MAX_UPLOAD_BYTES env var.
 			.app_data(web::PayloadConfig::default().limit(max_upload_bytes))
 			// 1 MB limit for JSON bodies (export timestamps list)
@@ -107,7 +116,13 @@ async fn main() -> std::io::Result<()> {
 				web::delete().to(handlers::cleanup::delete_session),
 			)
 			.route("/api/settings", web::get().to(handlers::settings::get_settings))
+			.route("/api/settings", web::put().to(handlers::settings::save_settings))
 			.route("/api/photo-session", web::post().to(handlers::photo_session::create_photo_session))
+			.route("/api/ai/status", web::get().to(handlers::ai::ai_status))
+			.route("/api/ai/scan", web::post().to(handlers::ai::ai_scan))
+			.route("/api/ai/scan/stream", web::get().to(handlers::ai::ai_scan_stream))
+			// Serve scan thumbnail files produced by the AI scan
+			.service(actix_files::Files::new("/api/tmp", "tmp").prefer_utf8(true))
 			.route(
 				"/api/session/{session_id}/watermark",
 				web::post().to(handlers::watermark::upload_watermark),
@@ -133,3 +148,4 @@ async fn main() -> std::io::Result<()> {
 	.run()
 	.await
 }
+

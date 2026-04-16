@@ -138,19 +138,41 @@ async fn delete_unknown_session_returns_not_found() {
 
 // ── Settings handler tests ────────────────────────────────────────────────────
 
+async fn make_test_pool() -> sqlx::SqlitePool {
+	let pool = sqlx::SqlitePool::connect("sqlite::memory:")
+		.await
+		.expect("in-memory db");
+	sqlx::query(
+		"CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+	)
+	.execute(&pool)
+	.await
+	.unwrap();
+	sqlx::query(
+		"INSERT OR IGNORE INTO app_settings (key, value) VALUES ('ollama_url','http://localhost:11434'),('ollama_model','gemma4:e4b'),('ollama_timeout_secs','60')"
+	)
+	.execute(&pool)
+	.await
+	.unwrap();
+	sqlx::query(
+		"CREATE TABLE IF NOT EXISTS watermark_defaults (id INTEGER PRIMARY KEY CHECK (id=1), wm_type TEXT, text TEXT, color TEXT, bg_color TEXT, font_size INTEGER, text_opacity REAL, bg_opacity REAL, image_opacity REAL, position TEXT, margin INTEGER, image_size INTEGER, locked INTEGER NOT NULL DEFAULT 0)"
+	)
+	.execute(&pool)
+	.await
+	.unwrap();
+	sqlx::query("INSERT OR IGNORE INTO watermark_defaults (id, locked) VALUES (1, 0)")
+		.execute(&pool)
+		.await
+		.unwrap();
+	pool
+}
+
 #[actix_web::test]
-#[serial]
 async fn settings_returns_ok_with_no_env_vars() {
-	unsafe {
-		std::env::remove_var("FRAMESNAP_WATERMARK_TEXT");
-		std::env::remove_var("FRAMESNAP_WATERMARK_IMAGE_PATH");
-		std::env::remove_var("FRAMESNAP_WATERMARK_LOCKED");
-	}
-
-	let sessions = new_session_store();
+	let pool = make_test_pool().await;
 	let app = test::init_service(
 		App::new()
-			.app_data(web::Data::new(sessions))
+			.app_data(web::Data::new(pool))
 			.route("/api/settings", web::get().to(handlers::settings::get_settings)),
 	)
 	.await;
@@ -160,61 +182,65 @@ async fn settings_returns_ok_with_no_env_vars() {
 	assert!(resp.status().is_success());
 
 	let body: serde_json::Value = test::read_body_json(resp).await;
-	assert_eq!(body["watermarkLocked"], false);
-	assert!(body["defaultWatermark"].is_null());
+	assert_eq!(body["ollamaUrl"], "http://localhost:11434");
+	assert_eq!(body["watermark"]["locked"], false);
 }
 
 #[actix_web::test]
-#[serial]
-async fn settings_returns_default_watermark_when_env_set() {
-	unsafe {
-		std::env::set_var("FRAMESNAP_WATERMARK_TEXT", "Test Watermark");
-		std::env::set_var("FRAMESNAP_WATERMARK_COLOR", "yellow");
-		std::env::remove_var("FRAMESNAP_WATERMARK_LOCKED");
-	}
-
-	let sessions = new_session_store();
+async fn settings_save_and_reload() {
+	let pool = make_test_pool().await;
 	let app = test::init_service(
 		App::new()
-			.app_data(web::Data::new(sessions))
-			.route("/api/settings", web::get().to(handlers::settings::get_settings)),
+			.app_data(web::Data::new(pool))
+			.route("/api/settings", web::get().to(handlers::settings::get_settings))
+			.route("/api/settings", web::put().to(handlers::settings::save_settings)),
 	)
 	.await;
 
-	let req = test::TestRequest::get().uri("/api/settings").to_request();
+	// Save a custom Ollama URL
+	let req = test::TestRequest::put()
+		.uri("/api/settings")
+		.set_json(serde_json::json!({ "ollamaUrl": "http://192.168.1.5:11434" }))
+		.to_request();
 	let resp = test::call_service(&app, req).await;
 	assert!(resp.status().is_success());
 
+	// Reload and verify
+	let req = test::TestRequest::get().uri("/api/settings").to_request();
+	let resp = test::call_service(&app, req).await;
 	let body: serde_json::Value = test::read_body_json(resp).await;
-	assert!(!body["defaultWatermark"].is_null());
-	assert_eq!(body["defaultWatermark"]["text"], "Test Watermark");
-	assert_eq!(body["defaultWatermark"]["type"], "text");
-
-	unsafe {
-		std::env::remove_var("FRAMESNAP_WATERMARK_TEXT");
-		std::env::remove_var("FRAMESNAP_WATERMARK_COLOR");
-	}
+	assert_eq!(body["ollamaUrl"], "http://192.168.1.5:11434");
 }
 
 #[actix_web::test]
-#[serial]
-async fn settings_locked_when_env_set() {
-	unsafe { std::env::set_var("FRAMESNAP_WATERMARK_LOCKED", "true") };
-
-	let sessions = new_session_store();
+async fn settings_watermark_defaults_persist() {
+	let pool = make_test_pool().await;
 	let app = test::init_service(
 		App::new()
-			.app_data(web::Data::new(sessions))
-			.route("/api/settings", web::get().to(handlers::settings::get_settings)),
+			.app_data(web::Data::new(pool))
+			.route("/api/settings", web::get().to(handlers::settings::get_settings))
+			.route("/api/settings", web::put().to(handlers::settings::save_settings)),
 	)
 	.await;
+
+	let req = test::TestRequest::put()
+		.uri("/api/settings")
+		.set_json(serde_json::json!({
+			"watermark": {
+				"type": "text",
+				"text": "© MyBrand",
+				"color": "#ffffff",
+				"locked": true
+			}
+		}))
+		.to_request();
+	test::call_service(&app, req).await;
 
 	let req = test::TestRequest::get().uri("/api/settings").to_request();
 	let resp = test::call_service(&app, req).await;
 	let body: serde_json::Value = test::read_body_json(resp).await;
-	assert_eq!(body["watermarkLocked"], true);
-
-	unsafe { std::env::remove_var("FRAMESNAP_WATERMARK_LOCKED") };
+	assert_eq!(body["watermark"]["text"], "© MyBrand");
+	assert_eq!(body["watermark"]["locked"], true);
 }
 
 // ── Watermark upload tests ────────────────────────────────────────────────────
