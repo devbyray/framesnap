@@ -1,5 +1,6 @@
 pub mod ai;
 pub mod cleanup;
+pub mod sessions;
 pub mod export;
 pub mod frame;
 pub mod gif;

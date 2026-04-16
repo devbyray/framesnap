@@ -127,6 +127,7 @@ async fn main() -> std::io::Result<()> {
 			)
 			.route("/api/settings", web::get().to(handlers::settings::get_settings))
 			.route("/api/settings", web::put().to(handlers::settings::save_settings))
+			.route("/api/sessions", web::get().to(handlers::sessions::list_sessions))
 			.route("/api/photo-session", web::post().to(handlers::photo_session::create_photo_session))
 			.route("/api/ai/status", web::get().to(handlers::ai::ai_status))
 			.route("/api/ai/scan", web::post().to(handlers::ai::ai_scan))
