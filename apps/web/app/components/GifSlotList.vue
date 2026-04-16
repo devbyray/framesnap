@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { zipSync } from 'fflate'
 import { GIF_QUALITY_PRESETS, MAX_GIF_DURATION } from '~/composables/useGif'
 import type { GifSlot } from '~/composables/useGifSlots'
 import type { GifQuality } from '~/composables/useGif'
@@ -20,6 +21,8 @@ const emit = defineEmits<{
 }>()
 
 const anyGenerating = computed(() => props.slots.some((s) => s.isGenerating))
+const generatedSlots = computed(() => props.slots.filter((s) => s.gifUrl))
+const isZipping = ref(false)
 
 function formatMinSec(secs: number): string {
 	const m = Math.floor(secs / 60)
@@ -55,6 +58,32 @@ function onEndChange(slot: GifSlot, e: Event): void {
 	const newEnd = Math.max(slot.start + 0.1, Math.min(v, props.videoDuration))
 	const maxEnd = Math.min(newEnd, slot.start + MAX_GIF_DURATION)
 	emit('update', slot.id, slot.start, maxEnd)
+}
+
+async function downloadAllAsZip(): Promise<void> {
+	const ready = generatedSlots.value
+	if (ready.length < 2) return
+	isZipping.value = true
+	try {
+		const entries = await Promise.all(
+			ready.map(async (slot, i) => {
+				const resp = await fetch(slot.gifUrl!)
+				const buf = await resp.arrayBuffer()
+				const name = `gif-clip-${String(i + 1).padStart(2, '0')}_${formatMinSec(slot.start).replace(':', 'm')}s.gif`
+				return [name, new Uint8Array(buf)] as [string, Uint8Array]
+			}),
+		)
+		const files: Record<string, Uint8Array> = Object.fromEntries(entries)
+		const zipped = zipSync(files, { level: 0 }) // level 0: store-only (GIFs are already compressed)
+		const url = URL.createObjectURL(new Blob([zipped], { type: 'application/zip' }))
+		const a = document.createElement('a')
+		a.href = url
+		a.download = 'gif-clips.zip'
+		a.click()
+		URL.revokeObjectURL(url)
+	} finally {
+		isZipping.value = false
+	}
 }
 </script>
 
@@ -206,6 +235,28 @@ function onEndChange(slot: GifSlot, e: Event): void {
 				<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
 			</svg>
 			<span>{{ anyGenerating ? 'Generating…' : `Generate All (${slots.length})` }}</span>
+		</button>
+
+		<!-- Download All as ZIP (only when 2+ GIFs are ready) -->
+		<button
+			v-if="generatedSlots.length >= 2"
+			class="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm transition-colors border"
+			:class="
+				isZipping
+					? 'border-[var(--color-border)] bg-[var(--color-surface-overlay)] text-[var(--color-text-muted)] cursor-not-allowed'
+					: 'border-teal-500/50 bg-teal-500/10 hover:bg-teal-500/20 text-teal-400'
+			"
+			:disabled="isZipping"
+			@click="downloadAllAsZip"
+		>
+			<svg v-if="isZipping" class="w-4 h-4 animate-spin shrink-0" fill="none" viewBox="0 0 24 24">
+				<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
+				<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+			</svg>
+			<svg v-else class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+				<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+			</svg>
+			<span>{{ isZipping ? 'Zipping…' : `Download All as ZIP (${generatedSlots.length})` }}</span>
 		</button>
 	</div>
 </template>
