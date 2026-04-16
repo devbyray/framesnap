@@ -9,7 +9,9 @@ use models::session::new_session_store;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::time;
 
-const SESSION_TTL_SECS: u64 = 3600; // 1 hour
+// 30 days — long enough to be useful across work sessions.
+// Override with FRAMESNAP_SESSION_TTL_SECS environment variable.
+const DEFAULT_SESSION_TTL_SECS: u64 = 30 * 24 * 3600;
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
@@ -34,6 +36,12 @@ async fn main() -> std::io::Result<()> {
 	let sessions_for_cleanup = sessions.clone();
 	let pool_for_cleanup = pool.clone();
 
+	let session_ttl_secs: u64 = std::env::var("FRAMESNAP_SESSION_TTL_SECS")
+		.ok()
+		.and_then(|v| v.parse().ok())
+		.unwrap_or(DEFAULT_SESSION_TTL_SECS);
+	tracing::info!("Session TTL: {} seconds ({} days)", session_ttl_secs, session_ttl_secs / 86400);
+
 	// Background TTL cleanup task.
 	tokio::spawn(async move {
 		let mut interval = time::interval(Duration::from_secs(300)); // every 5 min
@@ -48,24 +56,27 @@ async fn main() -> std::io::Result<()> {
 				let store = sessions_for_cleanup.lock().unwrap();
 				store
 					.values()
-					.filter(|s| now - s.created_at > SESSION_TTL_SECS)
+					.filter(|s| now.saturating_sub(s.created_at) > session_ttl_secs)
 					.map(|s| (s.session_id.clone(), s.file_path.clone()))
 					.collect()
 			};
 
 			for (id, path) in expired {
+				// Delete from DB first so that even if file removal fails, the
+				// session won't appear in the list (avoiding the "visible in list
+				// but 404 on open" inconsistency).
+				db::delete_session_db(&pool_for_cleanup, &id).await;
+				sessions_for_cleanup.lock().unwrap().remove(&id);
+
 				let _ = tokio::fs::remove_file(&path).await;
-				let prefix = format!("{id}");
+				let prefix = id.to_string();
 				if let Ok(mut dir) = tokio::fs::read_dir("tmp").await {
 					while let Ok(Some(entry)) = dir.next_entry().await {
-						let name = entry.file_name();
-						if name.to_string_lossy().starts_with(&prefix) {
+						if entry.file_name().to_string_lossy().starts_with(&prefix) {
 							let _ = tokio::fs::remove_file(entry.path()).await;
 						}
 					}
 				}
-				sessions_for_cleanup.lock().unwrap().remove(&id);
-				db::delete_session_db(&pool_for_cleanup, &id).await;
 				tracing::info!("TTL-cleaned session {id}");
 			}
 		}
