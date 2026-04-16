@@ -34,6 +34,8 @@ onMounted(() => {
 	if (queryMode === 'edit' || queryMode === 'gif' || queryMode === 'photo') {
 		mode.value = queryMode
 	}
+	// Restore persisted GIF slots for this session.
+	if (sessionId.value) loadGifSlots(sessionId.value)
 })
 
 onUnmounted(() => {
@@ -80,7 +82,7 @@ const { currentTime, thumbnailStripUrl, isFetchingStrip, previewFrameUrl, isFetc
 
 const photoEdit = usePhotoEdit()
 const { isExporting, exportError, exportFrames } = useExport()
-const { slots: gifSlots, quality: gifQuality, anyGenerating: gifAnyGenerating, addSlot: addGifSlot, removeSlot: removeGifSlot, updateSlot: updateGifSlot, setQuality: setGifQuality, generateSlot: generateGifSlot, generateAll: generateAllGifs } = useGifSlots()
+const { slots: gifSlots, quality: gifQuality, anyGenerating: gifAnyGenerating, addSlot: addGifSlot, removeSlot: removeGifSlot, updateSlot: updateGifSlot, setQuality: setGifQuality, generateSlot: generateGifSlot, generateAll: generateAllGifs, loadSlots: loadGifSlots, saveSlots: saveGifSlots } = useGifSlots()
 
 // ---- Video ----
 const duration = ref(0)
@@ -165,17 +167,19 @@ async function onExport(): Promise<void> {
 function onGifSlotEndDrag(id: string, value: number): void {
 	const slot = gifSlots.value.find((s) => s.id === id)
 	if (!slot) return
-	updateGifSlot(id, slot.start, value)
+	updateGifSlot(id, slot.start, value, sessionId.value)
 }
 
 function onAddGifSlotFromPlayhead(): void {
 	const start = currentTime.value
 	const end = Math.min(duration.value, start + 3)
 	addGifSlot(start, end)
+	if (sessionId.value) saveGifSlots(sessionId.value)
 }
 
 function onAddGifSlotFromAi(payload: { start: number; end: number }): void {
 	addGifSlot(payload.start, Math.min(duration.value, payload.end))
+	if (sessionId.value) saveGifSlots(sessionId.value)
 }
 
 async function onGenerateGifSlot(id: string): Promise<void> {
@@ -313,6 +317,20 @@ async function onGenerateAllGifs(): Promise<void> {
 					@seek-to="onSeek"
 					@add-gif-slot="onAddGifSlotFromAi"
 				/>
+
+				<!-- GIF clip list — below AI panel in GIF mode -->
+				<GifSlotList
+					v-if="mode === 'gif'"
+					:slots="gifSlots"
+					:quality="gifQuality"
+					:video-duration="duration"
+					@add-from-playhead="onAddGifSlotFromPlayhead"
+					@remove="(id) => removeGifSlot(id, sessionId)"
+					@update="(id, start, end) => updateGifSlot(id, start, end, sessionId)"
+					@generate="onGenerateGifSlot"
+					@generate-all="onGenerateAllGifs"
+					@update:quality="setGifQuality"
+				/>
 			</div>
 
 			<!-- Right: context-sensitive sidebar (photo + gif modes) -->
@@ -338,19 +356,8 @@ async function onGenerateAllGifs(): Promise<void> {
 					/>
 				</template>
 
-				<!-- GIF mode sidebar -->
+				<!-- GIF mode sidebar — output options only -->
 				<template v-else>
-					<GifSlotList
-						:slots="gifSlots"
-						:quality="gifQuality"
-						:video-duration="duration"
-						@add-from-playhead="onAddGifSlotFromPlayhead"
-						@remove="removeGifSlot"
-						@update="updateGifSlot"
-						@generate="onGenerateGifSlot"
-						@generate-all="onGenerateAllGifs"
-						@update:quality="setGifQuality"
-					/>
 				</template>
 
 				<!-- Image options (crop/resolution/watermark) — always visible -->
