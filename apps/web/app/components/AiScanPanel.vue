@@ -5,10 +5,14 @@ import { useSettings } from '~/composables/useSettings'
 
 const props = defineProps<{
 	sessionId: string
+	/** Controls whether accepted proposals create markers or GIF slots. */
+	scanMode?: 'photo' | 'gif'
 }>()
 
 const emit = defineEmits<{
 	(e: 'addMarker', timestamp: number): void
+	(e: 'seekTo', timestamp: number): void
+	(e: 'addGifSlot', payload: { start: number; end: number }): void
 }>()
 
 const { isScanning, scanError, proposals, aiAvailable, scanProgress, samplingMode, checkAiStatus, startScan, acceptProposal, rejectProposal, acceptAll, acceptTop, clearProposals } = useAiScan()
@@ -44,10 +48,19 @@ function scoreColor(score: number): string {
 	return 'text-red-400 bg-red-400/10'
 }
 
+const GIF_HALF_WINDOW = 1.5
+
 function confirmProposals() {
 	const accepted = proposals.value.filter((p) => p.accepted)
 	for (const p of accepted) {
-		emit('addMarker', p.timestamp)
+		if (props.scanMode === 'gif') {
+			emit('addGifSlot', {
+				start: Math.max(0, p.timestamp - GIF_HALF_WINDOW),
+				end: p.timestamp + GIF_HALF_WINDOW,
+			})
+		} else {
+			emit('addMarker', p.timestamp)
+		}
 	}
 	clearProposals()
 }
@@ -184,17 +197,17 @@ function confirmProposals() {
 				<div
 					v-for="p in proposals"
 					:key="p.id"
-					class="flex gap-2 p-2 rounded-lg border transition-colors cursor-pointer"
+					class="flex gap-2 p-2 rounded-lg border transition-colors"
 					:class="p.accepted
 						? 'border-purple-500/50 bg-purple-500/10'
-						: 'border-[var(--color-border)] bg-[var(--color-surface)] opacity-50'"
-					@click="p.accepted ? rejectProposal(p.id) : acceptProposal(p.id)"
+						: 'border-[var(--color-border)] bg-[var(--color-surface)] opacity-60'"
 				>
 					<img
 						v-if="p.thumbnailUrl"
 						:src="p.thumbnailUrl"
 						:alt="`Frame at ${formatTime(p.timestamp)}`"
-						class="w-16 h-10 object-cover rounded flex-shrink-0 bg-black"
+						class="w-16 h-10 object-cover rounded flex-shrink-0 bg-black cursor-pointer"
+						@click="emit('seekTo', p.timestamp)"
 					/>
 					<div class="flex flex-col gap-0.5 min-w-0 flex-1">
 						<div class="flex items-center gap-2">
@@ -202,6 +215,25 @@ function confirmProposals() {
 							<span class="text-xs font-bold px-1.5 py-0.5 rounded" :class="scoreColor(p.score)">{{ p.score }}/10</span>
 						</div>
 						<p class="text-xs text-[var(--color-text-secondary)] truncate">{{ p.description }}</p>
+						<!-- Action buttons -->
+						<div class="flex gap-1 mt-1">
+							<button
+								class="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium transition-colors"
+								:class="p.accepted
+									? 'bg-purple-600/30 text-purple-200 hover:bg-purple-600/20'
+									: 'bg-[var(--color-surface-overlay)] text-[var(--color-text-muted)] hover:text-purple-300'"
+								@click="p.accepted ? rejectProposal(p.id) : acceptProposal(p.id)"
+							>
+								{{ p.accepted ? '✓ Selected' : '+ Select' }}
+							</button>
+							<button
+								class="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] text-[var(--color-text-muted)] hover:text-teal-300 transition-colors bg-[var(--color-surface-overlay)]"
+								title="Jump to frame"
+								@click="emit('seekTo', p.timestamp)"
+							>
+								▶ Jump
+							</button>
+						</div>
 					</div>
 				</div>
 			</div>
@@ -211,7 +243,10 @@ function confirmProposals() {
 				:disabled="proposals.filter(p => p.accepted).length === 0"
 				@click="confirmProposals"
 			>
-				Add {{ proposals.filter(p => p.accepted).length }} markers
+				{{ scanMode === 'gif'
+					? `Add ${proposals.filter(p => p.accepted).length} GIF slots`
+					: `Add ${proposals.filter(p => p.accepted).length} markers`
+				}}
 			</button>
 		</div>
 	</div>

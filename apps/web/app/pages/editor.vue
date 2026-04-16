@@ -6,10 +6,11 @@ import WatermarkOverlay from '~/components/WatermarkOverlay.vue'
 import PhotoEditPanel from '~/components/PhotoEditPanel.vue'
 import MarkerFrameGrid from '~/components/MarkerFrameGrid.vue'
 import AiScanPanel from '~/components/AiScanPanel.vue'
+import GifSlotList from '~/components/GifSlotList.vue'
 import { useSettings } from '~/composables/useSettings'
 import { useImageOptions } from '~/composables/useImageOptions'
 import { usePhotoEdit } from '~/composables/usePhotoEdit'
-import { MAX_GIF_DURATION } from '~/composables/useGif'
+import { useGifSlots } from '~/composables/useGifSlots'
 
 const route = useRoute()
 const router = useRouter()
@@ -50,7 +51,6 @@ type EditorMode = 'photo' | 'gif' | 'edit'
 const mode = ref<EditorMode>('photo')
 
 function switchMode(m: EditorMode): void {
-	if (m === 'gif') gifWindowDuration.value = MAX_GIF_DURATION
 	mode.value = m
 }
 
@@ -80,22 +80,7 @@ const { currentTime, thumbnailStripUrl, isFetchingStrip, previewFrameUrl, isFetc
 
 const photoEdit = usePhotoEdit()
 const { isExporting, exportError, exportFrames } = useExport()
-const { gifRange, quality, isGenerating, gifUrl, error: gifError, rangeDuration, setRange, clearRange, setQuality, generateGif } = useGif()
-
-// ---- GIF window auto-follow ----
-// Tracks how wide the GIF window is; starts at max, can be shrunk by dragging end handle.
-const gifWindowDuration = ref(MAX_GIF_DURATION)
-
-/** Slide the GIF window to currentTime, keeping the stored duration. */
-function updateGifFromPlayhead(): void {
-	const start = currentTime.value
-	const end   = Math.min(duration.value, start + gifWindowDuration.value)
-	setRange(start, end)
-}
-
-watch([currentTime, mode], () => {
-	if (mode.value === 'gif') updateGifFromPlayhead()
-})
+const { slots: gifSlots, quality: gifQuality, anyGenerating: gifAnyGenerating, addSlot: addGifSlot, removeSlot: removeGifSlot, updateSlot: updateGifSlot, setQuality: setGifQuality, generateSlot: generateGifSlot, generateAll: generateAllGifs } = useGifSlots()
 
 // ---- Video ----
 const duration = ref(0)
@@ -176,15 +161,31 @@ async function onExport(): Promise<void> {
 }
 
 // ---- GIF ----
-/** End handle dragged — update stored window duration, keep start at playhead. */
-function onGifEnd(v: number): void {
-	gifWindowDuration.value = Math.max(0.1, v - currentTime.value)
-	setRange(currentTime.value, v)
+/** End handle of the last slot was dragged on the timeline. */
+function onGifSlotEndDrag(id: string, value: number): void {
+	const slot = gifSlots.value.find((s) => s.id === id)
+	if (!slot) return
+	updateGifSlot(id, slot.start, value)
 }
 
-async function onGenerateGif(): Promise<void> {
+function onAddGifSlotFromPlayhead(): void {
+	const start = currentTime.value
+	const end = Math.min(duration.value, start + 3)
+	addGifSlot(start, end)
+}
+
+function onAddGifSlotFromAi(payload: { start: number; end: number }): void {
+	addGifSlot(payload.start, Math.min(duration.value, payload.end))
+}
+
+async function onGenerateGifSlot(id: string): Promise<void> {
 	if (!sessionId.value) return
-	await generateGif(sessionId.value, imageOptions.value.toProcessingOptions())
+	await generateGifSlot(id, sessionId.value, imageOptions.value.toProcessingOptions())
+}
+
+async function onGenerateAllGifs(): Promise<void> {
+	if (!sessionId.value) return
+	await generateAllGifs(sessionId.value, imageOptions.value.toProcessingOptions())
 }
 </script>
 
@@ -288,20 +289,29 @@ async function onGenerateGif(): Promise<void> {
 					:thumbnail-strip-url="thumbnailStripUrl"
 					:is-fetching-strip="isFetchingStrip"
 					:gif-mode="mode === 'gif'"
-					:gif-start="gifRange?.start ?? null"
-					:gif-end="gifRange?.end ?? null"
+					:gif-slots="mode === 'gif' ? gifSlots : undefined"
 					@seek="onSeek"
 					@add-marker="onAddMarker"
-					@update:gif-end="onGifEnd"
+					@update:gif-slot-end="onGifSlotEndDrag"
 				/>
 
-				<!-- Marker frame grid (photo mode, replaces single frame preview) -->
+				<!-- Marker frame grid (photo mode) -->
 				<MarkerFrameGrid
 					v-if="mode === 'photo'"
 					:markers="markers"
 					:preview-urls="markerPreviews"
 					@seek="onSeek"
 					@remove="onRemoveMarker"
+				/>
+
+				<!-- AI Smart Scan — below timeline, visible in photo and gif modes -->
+				<AiScanPanel
+					v-if="sessionId"
+					:session-id="sessionId"
+					:scan-mode="mode === 'gif' ? 'gif' : 'photo'"
+					@add-marker="onAddMarker"
+					@seek-to="onSeek"
+					@add-gif-slot="onAddGifSlotFromAi"
 				/>
 			</div>
 
@@ -326,42 +336,21 @@ async function onGenerateGif(): Promise<void> {
 						:export-error="exportError"
 						@export="onExport"
 					/>
-					<div class="border-t border-[var(--color-border)]" />
-				<AiScanPanel
-					:session-id="sessionId ?? ''"
-					@add-marker="onAddMarker"
-				/>
 				</template>
 
 				<!-- GIF mode sidebar -->
 				<template v-else>
-					<div>
-						<p class="text-sm font-medium text-[var(--color-text-primary)] mb-1">Animated GIF</p>
-						<p class="text-xs text-[var(--color-text-muted)]">Seek to set start · drag end handle to adjust duration (max 10s)</p>
-					</div>
-					<div class="border-t border-[var(--color-border)]" />
-					<GifControls
-						:quality="quality"
-						:is-generating="isGenerating"
-						:gif-url="gifUrl"
-						:error="gifError"
-						:range-selected="gifRange !== null"
-						:range-duration="rangeDuration"
-						:start="gifRange?.start ?? 0"
-						:end="gifRange?.end ?? 0"
+					<GifSlotList
+						:slots="gifSlots"
+						:quality="gifQuality"
 						:video-duration="duration"
-						@update:quality="setQuality"
-						@update:start="(v) => { onSeek(v); }"
-						@update:end="onGifEnd"
-						@generate="onGenerateGif"
+						@add-from-playhead="onAddGifSlotFromPlayhead"
+						@remove="removeGifSlot"
+						@update="updateGifSlot"
+						@generate="onGenerateGifSlot"
+						@generate-all="onGenerateAllGifs"
+						@update:quality="setGifQuality"
 					/>
-					<button
-						v-if="gifRange !== null"
-						class="text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] transition-colors text-left"
-						@click="clearRange"
-					>
-						✕ Clear selection
-					</button>
 				</template>
 
 				<!-- Image options (crop/resolution/watermark) — always visible -->
