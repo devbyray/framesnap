@@ -1,10 +1,13 @@
 <script setup lang="ts">
 const { session, isUploading, uploadError, upload } = useVideoSession()
 const { isCreating, error: photoSessionError, createPhotoSession, uploadPhotosToSession } = usePhotoSession()
+const { sessions, loading: sessionsLoading, loadSessions } = useSessionHistory()
 const router = useRouter()
 
 const isProcessingImages = ref(false)
 const imageError = ref<string | null>(null)
+
+onMounted(() => loadSessions())
 
 async function handleUpload(file: File): Promise<void> {
 	await upload(file)
@@ -33,12 +36,18 @@ async function handleImages(files: File[]): Promise<void> {
 	}
 }
 
+function openSession(sessionId: string, isPhotoOnly: boolean): void {
+	const query: Record<string, string> = { session: sessionId }
+	if (isPhotoOnly) query.mode = 'edit'
+	router.push({ path: '/editor', query })
+}
+
 const isBusy = computed(() => isUploading.value || isCreating.value || isProcessingImages.value)
 const anyError = computed(() => uploadError.value ?? imageError.value)
 </script>
 
 <template>
-	<main class="min-h-screen flex flex-col items-center justify-center gap-8 px-4">
+	<main class="min-h-screen flex flex-col items-center justify-center gap-8 px-4 py-12">
 		<div class="text-center">
 			<h1 class="text-4xl font-bold tracking-tight mb-2">Framesnap</h1>
 			<p class="text-[var(--color-text-muted)]">Upload a video to extract frames, or upload photos to edit them</p>
@@ -55,5 +64,11 @@ const anyError = computed(() => uploadError.value ?? imageError.value)
 		</div>
 
 		<p v-if="anyError" class="text-sm text-[var(--color-danger)]">{{ anyError }}</p>
+
+		<SessionList
+			:sessions="sessions"
+			:loading="sessionsLoading"
+			@open="openSession"
+		/>
 	</main>
 </template>
