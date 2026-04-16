@@ -19,12 +19,14 @@ export interface UseGifSlots {
 	activeSlotId: Ref<string | null>
 	anyGenerating: Ref<boolean>
 	addSlot: (start: number, end: number) => GifSlot
-	removeSlot: (id: string) => void
-	updateSlot: (id: string, start: number, end: number) => void
+	removeSlot: (id: string, sessionId?: string) => void
+	updateSlot: (id: string, start: number, end: number, sessionId?: string) => void
 	setQuality: (q: GifQuality) => void
 	generateSlot: (id: string, sessionId: string, processing?: ProcessingOptions) => Promise<void>
 	generateAll: (sessionId: string, processing?: ProcessingOptions) => Promise<void>
 	clearAllGifs: () => void
+	loadSlots: (sessionId: string) => Promise<void>
+	saveSlots: (sessionId: string) => Promise<void>
 }
 
 export function useGifSlots(): UseGifSlots {
@@ -35,6 +37,49 @@ export function useGifSlots(): UseGifSlots {
 	const activeSlotId = ref<string | null>(null)
 
 	const anyGenerating = computed(() => slots.value.some((s) => s.isGenerating))
+
+	/** Persist current slots to the backend DB (non-fatal on error). */
+	async function saveSlots(sessionId: string): Promise<void> {
+		if (!sessionId || slots.value.length === 0) return
+		try {
+			await $fetch(`/api/session/${sessionId}/gif-slots`, {
+				method: 'PUT',
+				body: {
+					slots: slots.value.map(({ id, start, end }) => ({
+						id,
+						start,
+						end,
+						quality: quality.value,
+					})),
+				},
+			})
+		} catch {
+			// Non-fatal
+		}
+	}
+
+	/** Load slots from the backend DB (non-fatal on error). */
+	async function loadSlots(sessionId: string): Promise<void> {
+		if (!sessionId) return
+		try {
+			const rows = await $fetch<Array<{ id: string; start: number; end: number; quality: string }>>(
+				`/api/session/${sessionId}/gif-slots`,
+			)
+			if (rows.length === 0) return
+			slots.value = rows.map((r) => ({
+				id: r.id,
+				start: r.start,
+				end: r.end,
+				gifUrl: null,
+				isGenerating: false,
+				error: null,
+			}))
+			if (rows[0]) quality.value = rows[0].quality as GifQuality
+			activeSlotId.value = slots.value.at(-1)?.id ?? null
+		} catch {
+			// Non-fatal
+		}
+	}
 
 	function addSlot(start: number, end: number): GifSlot {
 		const clampedEnd = Math.min(end, start + MAX_GIF_DURATION)
@@ -51,20 +96,24 @@ export function useGifSlots(): UseGifSlots {
 		return slot
 	}
 
-	function removeSlot(id: string): void {
+	function removeSlot(id: string, sessionId?: string): void {
 		const slot = slots.value.find((s) => s.id === id)
 		if (slot?.gifUrl) URL.revokeObjectURL(slot.gifUrl)
 		slots.value = slots.value.filter((s) => s.id !== id)
 		if (activeSlotId.value === id) {
 			activeSlotId.value = slots.value.at(-1)?.id ?? null
 		}
+		if (sessionId) {
+			$fetch(`/api/session/${sessionId}/gif-slots/${id}`, { method: 'DELETE' }).catch(() => {})
+		}
 	}
 
-	function updateSlot(id: string, start: number, end: number): void {
+	function updateSlot(id: string, start: number, end: number, sessionId?: string): void {
 		const clampedEnd = Math.min(end, start + MAX_GIF_DURATION)
 		slots.value = slots.value.map((s) =>
 			s.id === id ? { ...s, start, end: clampedEnd, gifUrl: null, error: null } : s,
 		)
+		if (sessionId) saveSlots(sessionId)
 	}
 
 	function setQuality(q: GifQuality): void {
@@ -139,5 +188,7 @@ export function useGifSlots(): UseGifSlots {
 		generateSlot,
 		generateAll,
 		clearAllGifs,
+		loadSlots,
+		saveSlots,
 	}
 }

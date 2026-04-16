@@ -7,7 +7,16 @@ vi.mock('#app', () => ({
 	useRuntimeConfig: () => ({ public: { apiBase: 'http://localhost:3001' } }),
 }))
 
+// Mock $fetch for persistence tests
+const mockFetch = vi.fn().mockResolvedValue([])
+vi.stubGlobal('$fetch', mockFetch)
+
 describe('useGifSlots', () => {
+	beforeEach(() => {
+		vi.clearAllMocks()
+		mockFetch.mockResolvedValue([])
+	})
+
 	describe('addSlot', () => {
 		it('adds a slot with the given start/end', () => {
 			const { slots, addSlot } = useGifSlots()
@@ -67,6 +76,16 @@ describe('useGifSlots', () => {
 			removeSlot(slot.id)
 			expect(activeSlotId.value).toBeNull()
 		})
+
+		it('calls DELETE endpoint when sessionId is provided', () => {
+			const { addSlot, removeSlot } = useGifSlots()
+			const slot = addSlot(0, 5)
+			removeSlot(slot.id, 'session-abc')
+			expect(mockFetch).toHaveBeenCalledWith(
+				`/api/session/session-abc/gif-slots/${slot.id}`,
+				{ method: 'DELETE' },
+			)
+		})
 	})
 
 	describe('updateSlot', () => {
@@ -121,6 +140,71 @@ describe('useGifSlots', () => {
 			expect(quality.value).toBe('medium')
 			setQuality('high')
 			expect(quality.value).toBe('high')
+		})
+	})
+
+	describe('loadSlots', () => {
+		it('populates slots from backend response', async () => {
+			mockFetch.mockResolvedValueOnce([
+				{ id: 'slot-1', start: 1, end: 4, quality: 'high' },
+				{ id: 'slot-2', start: 10, end: 15, quality: 'high' },
+			])
+			const { slots, loadSlots } = useGifSlots()
+			await loadSlots('session-xyz')
+			expect(slots.value).toHaveLength(2)
+			expect(slots.value[0].id).toBe('slot-1')
+			expect(slots.value[1].start).toBe(10)
+		})
+
+		it('does not throw when backend returns empty array', async () => {
+			mockFetch.mockResolvedValueOnce([])
+			const { slots, loadSlots } = useGifSlots()
+			await expect(loadSlots('session-xyz')).resolves.toBeUndefined()
+			expect(slots.value).toHaveLength(0)
+		})
+
+		it('restores quality from first slot', async () => {
+			mockFetch.mockResolvedValueOnce([
+				{ id: 'slot-1', start: 0, end: 3, quality: 'low' },
+			])
+			const { quality, loadSlots } = useGifSlots()
+			await loadSlots('session-xyz')
+			expect(quality.value).toBe('low')
+		})
+
+		it('does not throw on fetch error', async () => {
+			mockFetch.mockRejectedValueOnce(new Error('Network error'))
+			const { loadSlots } = useGifSlots()
+			await expect(loadSlots('session-xyz')).resolves.toBeUndefined()
+		})
+	})
+
+	describe('saveSlots', () => {
+		it('calls PUT endpoint with serialised slots', async () => {
+			const { addSlot, saveSlots } = useGifSlots()
+			addSlot(2, 6)
+			await saveSlots('session-abc')
+			expect(mockFetch).toHaveBeenCalledWith(
+				'/api/session/session-abc/gif-slots',
+				expect.objectContaining({ method: 'PUT' }),
+			)
+		})
+
+		it('does not call endpoint when slots are empty', async () => {
+			const { saveSlots } = useGifSlots()
+			await saveSlots('session-abc')
+			// Only calls if there are slots
+			expect(mockFetch).not.toHaveBeenCalledWith(
+				expect.stringContaining('/gif-slots'),
+				expect.objectContaining({ method: 'PUT' }),
+			)
+		})
+
+		it('does not throw on fetch error', async () => {
+			mockFetch.mockRejectedValueOnce(new Error('Network error'))
+			const { addSlot, saveSlots } = useGifSlots()
+			addSlot(0, 5)
+			await expect(saveSlots('session-abc')).resolves.toBeUndefined()
 		})
 	})
 })
