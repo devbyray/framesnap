@@ -1,4 +1,5 @@
 import { ref, computed } from 'vue'
+import { useRuntimeConfig } from '#imports'
 
 export interface ScanProposal {
 	id: string
@@ -15,6 +16,9 @@ export interface ScanProgress {
 }
 
 export function useAiScan() {
+	const config = useRuntimeConfig()
+	const apiBase = (config.public.apiBase as string) || ''
+
 	const isScanning = ref(false)
 	const scanError = ref<string | null>(null)
 	const proposals = ref<ScanProposal[]>([])
@@ -30,6 +34,36 @@ export function useAiScan() {
 			aiAvailable.value = false
 		}
 		return aiAvailable.value ?? false
+	}
+
+	/** Load previously saved proposals from the backend DB. */
+	async function loadProposals(sessionId: string): Promise<void> {
+		try {
+			const rows = await $fetch<Array<Omit<ScanProposal, 'thumbnailUrl'>>>(
+				`/api/session/${sessionId}/proposals`,
+			)
+			if (rows.length === 0) return
+			// Reconstruct thumbnailUrl from the frame endpoint (tmp scan files may be gone).
+			proposals.value = rows.map((r) => ({
+				...r,
+				thumbnailUrl: `${apiBase}/api/frame/${sessionId}?t=${r.timestamp}`,
+			}))
+		} catch {
+			// Non-fatal — proposals simply stay empty
+		}
+	}
+
+	/** Persist current proposals to the backend DB. */
+	async function saveProposals(sessionId: string): Promise<void> {
+		if (proposals.value.length === 0) return
+		try {
+			await $fetch(`/api/session/${sessionId}/proposals`, {
+				method: 'PUT',
+				body: { proposals: proposals.value },
+			})
+		} catch {
+			// Non-fatal
+		}
 	}
 
 	function startScan(sessionId: string, audienceContext?: string): void {
@@ -71,6 +105,7 @@ export function useAiScan() {
 			es.close()
 			isScanning.value = false
 			scanProgress.value = null
+			saveProposals(sessionId)
 		})
 
 		es.addEventListener('scan_error', (e: MessageEvent) => {
@@ -126,6 +161,8 @@ export function useAiScan() {
 		samplingMode,
 		acceptedProposals,
 		checkAiStatus,
+		loadProposals,
+		saveProposals,
 		startScan,
 		acceptProposal,
 		rejectProposal,

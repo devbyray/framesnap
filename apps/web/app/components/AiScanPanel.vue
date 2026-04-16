@@ -15,7 +15,7 @@ const emit = defineEmits<{
 	(e: 'addGifSlot', payload: { start: number; end: number }): void
 }>()
 
-const { isScanning, scanError, proposals, aiAvailable, scanProgress, samplingMode, checkAiStatus, startScan, acceptProposal, rejectProposal, acceptAll, acceptTop, clearProposals } = useAiScan()
+const { isScanning, scanError, proposals, aiAvailable, scanProgress, samplingMode, checkAiStatus, loadProposals, startScan, acceptProposal, rejectProposal, acceptAll, acceptTop, clearProposals } = useAiScan()
 const { fetchSettings } = useSettings()
 
 const audienceContext = ref('')
@@ -26,6 +26,7 @@ onMounted(async () => {
 	checkAiStatus()
 	const s = await fetchSettings()
 	if (s?.aiAudienceContext) audienceContext.value = s.aiAudienceContext
+	loadProposals(props.sessionId)
 })
 
 async function runScan() {
