@@ -15,7 +15,7 @@ const emit = defineEmits<{
 	(e: 'addGifSlot', payload: { start: number; end: number }): void
 }>()
 
-const { isScanning, scanError, proposals, aiAvailable, scanProgress, samplingMode, checkAiStatus, loadProposals, startScan, acceptProposal, rejectProposal, acceptAll, acceptTop, clearProposals } = useAiScan()
+const { isScanning, scanError, proposals, aiAvailable, scanProgress, samplingMode, checkAiStatus, loadProposals, startScan, acceptProposal, rejectProposal, acceptAll, acceptTop, deselectAll, clearProposals } = useAiScan()
 const { fetchSettings } = useSettings()
 
 const audienceContext = ref('')
@@ -123,7 +123,7 @@ function confirmProposals() {
 							{ value: 'edited', label: 'Edited / Has cuts' },
 						]"
 						:key="option.value"
-						class="flex-1 px-2 py-1 rounded-lg text-xs border transition-colors"
+						class="flex-1 px-2 py-1 rounded-lg text-xs border transition-colors cursor-pointer"
 						:class="samplingMode === option.value
 							? 'bg-purple-600/30 border-purple-500/60 text-purple-200'
 							: 'border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-purple-500/40 hover:text-[var(--color-text-secondary)]'"
@@ -139,7 +139,7 @@ function confirmProposals() {
 					<button
 						v-for="preset in PRESETS"
 						:key="preset"
-						class="px-2 py-0.5 rounded-full text-xs border transition-colors"
+						class="px-2 py-0.5 rounded-full text-xs border transition-colors cursor-pointer"
 						:class="audienceContext === preset
 							? 'bg-purple-600/30 border-purple-500/60 text-purple-200'
 							: 'border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-purple-500/40 hover:text-[var(--color-text-secondary)]'"
@@ -159,7 +159,7 @@ function confirmProposals() {
 				class="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors"
 				:class="isScanning
 					? 'bg-[var(--color-surface-overlay)] text-[var(--color-text-muted)] cursor-not-allowed'
-					: 'bg-purple-600/20 text-purple-300 hover:bg-purple-600/30 border border-purple-600/40'"
+					: 'bg-purple-600/20 text-purple-300 hover:bg-purple-600/30 border border-purple-600/40 cursor-pointer'"
 				:disabled="isScanning"
 				@click="runScan"
 			>
@@ -188,9 +188,9 @@ function confirmProposals() {
 					{{ proposals.filter(p => p.accepted).length }} / {{ proposals.length }} selected
 				</p>
 				<div class="flex gap-1">
-					<button class="px-2 py-1 rounded text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors" @click="acceptAll">All</button>
-					<button class="px-2 py-1 rounded text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors" @click="acceptTop(5)">Top 5</button>
-					<button class="px-2 py-1 rounded text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors" @click="clearProposals">Clear</button>
+					<button class="px-2 py-1 rounded text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors cursor-pointer" @click="acceptAll">All</button>
+					<button class="px-2 py-1 rounded text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors cursor-pointer" @click="acceptTop(5)">Top 5</button>
+					<button class="px-2 py-1 rounded text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors cursor-pointer" @click="deselectAll">Clear</button>
 				</div>
 			</div>
 
@@ -219,7 +219,7 @@ function confirmProposals() {
 						<!-- Action buttons -->
 						<div class="flex gap-1 mt-1">
 							<button
-								class="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium transition-colors"
+								class="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer"
 								:class="p.accepted
 									? 'bg-purple-600/30 text-purple-200 hover:bg-purple-600/20'
 									: 'bg-[var(--color-surface-overlay)] text-[var(--color-text-muted)] hover:text-purple-300'"
@@ -228,7 +228,7 @@ function confirmProposals() {
 								{{ p.accepted ? '✓ Selected' : '+ Select' }}
 							</button>
 							<button
-								class="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] text-[var(--color-text-muted)] hover:text-teal-300 transition-colors bg-[var(--color-surface-overlay)]"
+								class="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] text-[var(--color-text-muted)] hover:text-teal-300 transition-colors bg-[var(--color-surface-overlay)] cursor-pointer"
 								title="Jump to frame"
 								@click="emit('seekTo', p.timestamp)"
 							>
@@ -240,7 +240,7 @@ function confirmProposals() {
 			</div>
 
 			<button
-				class="w-full py-2 rounded-lg bg-purple-600 text-white text-xs font-medium hover:bg-purple-500 transition-colors disabled:opacity-50"
+				class="w-full py-2 rounded-lg bg-purple-600 text-white text-xs font-medium hover:bg-purple-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
 				:disabled="proposals.filter(p => p.accepted).length === 0"
 				@click="confirmProposals"
 			>

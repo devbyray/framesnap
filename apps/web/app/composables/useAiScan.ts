@@ -146,6 +146,10 @@ export function useAiScan() {
 		proposals.value.forEach((p) => (p.accepted = topIds.has(p.id)))
 	}
 
+	function deselectAll() {
+		proposals.value.forEach((p) => (p.accepted = false))
+	}
+
 	function clearProposals() {
 		proposals.value = []
 	}
@@ -168,6 +172,7 @@ export function useAiScan() {
 		rejectProposal,
 		acceptAll,
 		acceptTop,
+		deselectAll,
 		clearProposals,
 	}
 }

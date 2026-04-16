@@ -89,7 +89,7 @@ async function downloadAllAsZip(): Promise<void> {
 				GIF Clips<span v-if="slots.length" class="ml-1 opacity-60">({{ slots.length }})</span>
 			</p>
 			<button
-				class="flex items-center gap-1 px-2 py-1 rounded-lg border border-teal-500/40 bg-teal-500/10 text-teal-400 text-xs font-medium hover:bg-teal-500/20 transition-colors"
+				class="flex items-center gap-1 px-2 py-1 rounded-lg border border-teal-500/40 bg-teal-500/10 text-teal-400 text-xs font-medium hover:bg-teal-500/20 transition-colors cursor-pointer"
 				@click="emit('add-from-playhead')"
 			>
 				+ Add from playhead
@@ -119,7 +119,7 @@ async function downloadAllAsZip(): Promise<void> {
 					"
 				>{{ slotDuration(slot).toFixed(1) }}s</span>
 				<button
-					class="ml-auto text-[var(--color-text-muted)] hover:text-red-400 transition-colors text-xs"
+					class="ml-auto text-[var(--color-text-muted)] hover:text-red-400 transition-colors text-xs cursor-pointer"
 					title="Remove clip"
 					@click="emit('remove', slot.id)"
 				>✕</button>
@@ -166,7 +166,7 @@ async function downloadAllAsZip(): Promise<void> {
 					:class="
 						slot.isGenerating
 							? 'bg-[var(--color-surface-overlay)] text-[var(--color-text-muted)] cursor-not-allowed'
-							: 'bg-teal-600 hover:bg-teal-500 text-white'
+							: 'bg-teal-600 hover:bg-teal-500 text-white cursor-pointer'
 					"
 					:disabled="slot.isGenerating"
 					@click="emit('generate', slot.id)"
@@ -207,7 +207,7 @@ async function downloadAllAsZip(): Promise<void> {
 			:class="
 				isZipping
 					? 'border-[var(--color-border)] bg-[var(--color-surface-overlay)] text-[var(--color-text-muted)] cursor-not-allowed'
-					: 'border-teal-500/50 bg-teal-500/10 hover:bg-teal-500/20 text-teal-400'
+					: 'border-teal-500/50 bg-teal-500/10 hover:bg-teal-500/20 text-teal-400 cursor-pointer'
 			"
 			:disabled="isZipping"
 			@click="downloadAllAsZip"
