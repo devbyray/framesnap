@@ -1,10 +1,13 @@
 use actix_web::{web, HttpResponse, Responder};
+use sqlx::SqlitePool;
 
+use crate::db::delete_session_db;
 use crate::models::session::SessionStore;
 
 pub async fn delete_session(
 	path: web::Path<String>,
 	sessions: web::Data<SessionStore>,
+	pool: web::Data<SqlitePool>,
 ) -> impl Responder {
 	let session_id = path.into_inner();
 
@@ -12,6 +15,8 @@ pub async fn delete_session(
 		let mut store = sessions.lock().unwrap();
 		store.remove(&session_id)
 	};
+
+	delete_session_db(&pool, &session_id).await;
 
 	match session {
 		Some(s) => {

@@ -4,8 +4,10 @@ use actix_multipart::Multipart;
 use actix_web::{web, HttpResponse, Responder};
 use futures_util::StreamExt;
 use serde::Serialize;
+use sqlx::SqlitePool;
 use uuid::Uuid;
 
+use crate::db::persist_session;
 use crate::models::session::{SessionStore, VideoSession};
 use crate::services::ffmpeg::probe_video;
 
@@ -21,6 +23,7 @@ pub struct UploadResponse {
 pub async fn upload(
 	mut payload: Multipart,
 	sessions: web::Data<SessionStore>,
+	pool: web::Data<SqlitePool>,
 ) -> impl Responder {
 	let session_id = Uuid::new_v4().to_string();
 	let tmp_dir = std::path::PathBuf::from("tmp");
@@ -92,6 +95,7 @@ pub async fn upload(
 			is_photo_only: false,
 		};
 
+		persist_session(&pool, &session).await;
 		sessions.lock().unwrap().insert(session_id.clone(), session);
 
 		return HttpResponse::Ok().json(UploadResponse {

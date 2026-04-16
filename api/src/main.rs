@@ -23,7 +23,16 @@ async fn main() -> std::io::Result<()> {
 	tracing::info!("SQLite database ready at {}", db::db_path().display());
 
 	let sessions = new_session_store();
+
+	// Restore sessions that survived a server restart.
+	db::restore_sessions(&pool, &sessions).await;
+	tracing::info!(
+		"Restored {} session(s) from DB",
+		sessions.lock().unwrap().len()
+	);
+
 	let sessions_for_cleanup = sessions.clone();
+	let pool_for_cleanup = pool.clone();
 
 	// Background TTL cleanup task.
 	tokio::spawn(async move {
@@ -56,6 +65,7 @@ async fn main() -> std::io::Result<()> {
 					}
 				}
 				sessions_for_cleanup.lock().unwrap().remove(&id);
+				db::delete_session_db(&pool_for_cleanup, &id).await;
 				tracing::info!("TTL-cleaned session {id}");
 			}
 		}
