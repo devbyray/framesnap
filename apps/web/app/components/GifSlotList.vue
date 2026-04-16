@@ -65,15 +65,12 @@ async function downloadAllAsZip(): Promise<void> {
 	if (ready.length < 2) return
 	isZipping.value = true
 	try {
-		const entries = await Promise.all(
-			ready.map(async (slot, i) => {
-				const resp = await fetch(slot.gifUrl!)
-				const buf = await resp.arrayBuffer()
-				const name = `gif-clip-${String(i + 1).padStart(2, '0')}_${formatMinSec(slot.start).replace(':', 'm')}s.gif`
-				return [name, new Uint8Array(buf)] as [string, Uint8Array]
-			}),
-		)
-		const files: Record<string, Uint8Array> = Object.fromEntries(entries)
+		const files: Record<string, Uint8Array> = {}
+		for (const [i, slot] of ready.entries()) {
+			if (!slot.gifData) continue
+			const name = `gif-clip-${String(i + 1).padStart(2, '0')}_${formatMinSec(slot.start).replace(':', 'm')}s.gif`
+			files[name] = slot.gifData
+		}
 		const zipped = zipSync(files, { level: 0 }) // level 0: store-only (GIFs are already compressed)
 		const url = URL.createObjectURL(new Blob([zipped], { type: 'application/zip' }))
 		const a = document.createElement('a')

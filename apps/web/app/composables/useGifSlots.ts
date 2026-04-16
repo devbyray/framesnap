@@ -9,6 +9,7 @@ export interface GifSlot {
 	start: number
 	end: number
 	gifUrl: string | null
+	gifData: Uint8Array | null
 	isGenerating: boolean
 	error: string | null
 }
@@ -71,6 +72,7 @@ export function useGifSlots(): UseGifSlots {
 				start: r.start,
 				end: r.end,
 				gifUrl: null,
+				gifData: null,
 				isGenerating: false,
 				error: null,
 			}))
@@ -88,6 +90,7 @@ export function useGifSlots(): UseGifSlots {
 			start,
 			end: clampedEnd,
 			gifUrl: null,
+			gifData: null,
 			isGenerating: false,
 			error: null,
 		}
@@ -111,7 +114,7 @@ export function useGifSlots(): UseGifSlots {
 	function updateSlot(id: string, start: number, end: number, sessionId?: string): void {
 		const clampedEnd = Math.min(end, start + MAX_GIF_DURATION)
 		slots.value = slots.value.map((s) =>
-			s.id === id ? { ...s, start, end: clampedEnd, gifUrl: null, error: null } : s,
+			s.id === id ? { ...s, start, end: clampedEnd, gifUrl: null, gifData: null, error: null } : s,
 		)
 		if (sessionId) saveSlots(sessionId)
 	}
@@ -131,7 +134,7 @@ export function useGifSlots(): UseGifSlots {
 		if (slot.gifUrl) URL.revokeObjectURL(slot.gifUrl)
 
 		slots.value = slots.value.map((s) =>
-			s.id === id ? { ...s, isGenerating: true, error: null, gifUrl: null } : s,
+			s.id === id ? { ...s, isGenerating: true, error: null, gifUrl: null, gifData: null } : s,
 		)
 
 		try {
@@ -150,9 +153,10 @@ export function useGifSlots(): UseGifSlots {
 				throw new Error(msg || `Server error ${resp.status}`)
 			}
 			const blob = await resp.blob()
+			const gifData = new Uint8Array(await blob.arrayBuffer())
 			const gifUrl = URL.createObjectURL(blob)
 			slots.value = slots.value.map((s) =>
-				s.id === id ? { ...s, isGenerating: false, gifUrl } : s,
+				s.id === id ? { ...s, isGenerating: false, gifUrl, gifData } : s,
 			)
 		} catch (e) {
 			slots.value = slots.value.map((s) =>
@@ -173,7 +177,7 @@ export function useGifSlots(): UseGifSlots {
 		for (const s of slots.value) {
 			if (s.gifUrl) URL.revokeObjectURL(s.gifUrl)
 		}
-		slots.value = slots.value.map((s) => ({ ...s, gifUrl: null, error: null }))
+		slots.value = slots.value.map((s) => ({ ...s, gifUrl: null, gifData: null, error: null }))
 	}
 
 	return {
