@@ -1,13 +1,16 @@
 # ── Stage 1: Build ────────────────────────────────────────────────────────────
 FROM rust:alpine AS builder
 
-RUN apk add --no-cache musl-dev
+RUN apk add --no-cache musl-dev sqlite-dev
 
 WORKDIR /app
 
 # Fetch dependencies first — cached as long as Cargo.lock doesn't change.
 COPY api/Cargo.toml api/Cargo.lock ./
 RUN cargo fetch
+
+# migrations must be present at compile time for sqlx::migrate!() embedding.
+COPY api/migrations ./migrations
 
 # Build with real source.
 COPY api/src ./src
@@ -26,7 +29,8 @@ RUN addgroup -S framesnap && adduser -S framesnap -G framesnap
 WORKDIR /app
 
 # Tmp dir for uploaded videos and extracted frames.
-RUN mkdir -p tmp && chown framesnap:framesnap tmp
+# Data dir for the persistent SQLite settings database.
+RUN mkdir -p tmp data && chown framesnap:framesnap tmp data
 
 COPY --from=builder /app/target/release/video-to-photo-api ./framesnap-api
 

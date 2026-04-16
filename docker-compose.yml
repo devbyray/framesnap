@@ -19,9 +19,20 @@ services:
     environment:
       FRAMESNAP_MAX_UPLOAD_BYTES: ${FRAMESNAP_MAX_UPLOAD_BYTES:-4294967296}
       RUST_LOG: ${RUST_LOG:-info}
+      # Settings DB stored on a named volume so it persists across container rebuilds.
+      FRAMESNAP_DB_PATH: /app/data/settings.db
+      # When running in Docker, Ollama on the host is reachable via host.docker.internal.
+      # Override with FRAMESNAP_OLLAMA_URL in your .env if Ollama runs elsewhere.
+      FRAMESNAP_OLLAMA_URL: ${FRAMESNAP_OLLAMA_URL:-http://host.docker.internal:11434}
     volumes:
       # Named volume for temp uploads and extracted frames — survives container restarts.
       - framesnap-tmp:/app/tmp
+      # Named volume for the SQLite settings database.
+      - framesnap-data:/app/data
+    # Makes host.docker.internal resolve to the Docker host IP on Linux.
+    # On Docker Desktop (Mac/Windows) this is available automatically.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     # Not exposed publicly — only reachable via framesnap-proxy.
     restart: unless-stopped
 
@@ -37,3 +48,4 @@ services:
 
 volumes:
   framesnap-tmp:
+  framesnap-data:
