@@ -1,13 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { zipSync } from 'fflate'
-import { GIF_QUALITY_PRESETS, MAX_GIF_DURATION } from '~/composables/useGif'
+import { MAX_GIF_DURATION } from '~/composables/useGif'
 import type { GifSlot } from '~/composables/useGifSlots'
-import type { GifQuality } from '~/composables/useGif'
 
 const props = defineProps<{
 	slots: GifSlot[]
-	quality: GifQuality
 	videoDuration: number
 }>()
 
@@ -17,7 +15,6 @@ const emit = defineEmits<{
 	'update': [id: string, start: number, end: number]
 	'generate': [id: string]
 	'generate-all': []
-	'update:quality': [value: GifQuality]
 }>()
 
 const anyGenerating = computed(() => props.slots.some((s) => s.isGenerating))
@@ -26,8 +23,8 @@ const isZipping = ref(false)
 
 function formatMinSec(secs: number): string {
 	const m = Math.floor(secs / 60)
-	const s = Math.floor(secs % 60)
-	return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+	const s = (secs % 60).toFixed(1)
+	return `${String(m).padStart(2, '0')}:${s.padStart(4, '0')}`
 }
 
 function parseMinSec(str: string): number {
@@ -86,27 +83,6 @@ async function downloadAllAsZip(): Promise<void> {
 
 <template>
 	<div class="flex flex-col gap-3">
-		<!-- Quality selector -->
-		<div>
-			<p class="text-xs font-medium text-[var(--color-text-secondary)] mb-2">Quality</p>
-			<div class="flex flex-col gap-1.5">
-				<button
-					v-for="preset in GIF_QUALITY_PRESETS"
-					:key="preset.id"
-					class="flex items-center justify-between px-3 py-2 rounded-lg border text-sm transition-colors"
-					:class="
-						quality === preset.id
-							? 'border-teal-500 bg-teal-500/10 text-teal-400'
-							: 'border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-border-hover)]'
-					"
-					@click="emit('update:quality', preset.id)"
-				>
-					<span class="font-medium">{{ preset.label }}</span>
-					<span class="text-xs opacity-75">{{ preset.description }}</span>
-				</button>
-			</div>
-		</div>
-
 		<!-- Slot list header -->
 		<div class="flex items-center justify-between">
 			<p class="text-xs font-medium text-[var(--color-text-secondary)]">
@@ -156,7 +132,7 @@ async function downloadAllAsZip(): Promise<void> {
 					<input
 						type="text"
 						:value="formatMinSec(slot.start)"
-						placeholder="MM:SS"
+						placeholder="MM:SS.t"
 						class="w-full px-2 py-1.5 rounded-lg bg-[var(--color-surface-overlay)] border border-[var(--color-border)] text-xs text-[var(--color-text-primary)] focus:outline-none focus:border-teal-500 font-mono"
 						@change="(e) => onStartChange(slot, e)"
 					/>
@@ -166,7 +142,7 @@ async function downloadAllAsZip(): Promise<void> {
 					<input
 						type="text"
 						:value="formatMinSec(slot.end)"
-						placeholder="MM:SS"
+						placeholder="MM:SS.t"
 						class="w-full px-2 py-1.5 rounded-lg bg-[var(--color-surface-overlay)] border border-[var(--color-border)] text-xs text-[var(--color-text-primary)] focus:outline-none focus:border-teal-500 font-mono"
 						@change="(e) => onEndChange(slot, e)"
 					/>
@@ -216,23 +192,13 @@ async function downloadAllAsZip(): Promise<void> {
 		</div>
 
 		<!-- Generate All button (only when multiple slots exist) -->
-		<button
-			v-if="slots.length > 1"
-			class="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm transition-colors"
-			:class="
-				anyGenerating
-					? 'bg-[var(--color-surface-overlay)] text-[var(--color-text-muted)] cursor-not-allowed'
-					: 'bg-teal-600 hover:bg-teal-500 text-white'
-			"
-			:disabled="anyGenerating"
-			@click="emit('generate-all')"
+		<!-- Regeneration notice — shown when session was loaded from DB and GIFs aren't cached -->
+		<p
+			v-if="slots.length > 0 && slots.every((s) => !s.gifUrl && !s.isGenerating)"
+			class="text-xs text-amber-400 bg-amber-400/10 border border-amber-400/20 rounded-lg px-3 py-2"
 		>
-			<svg v-if="anyGenerating" class="w-4 h-4 animate-spin shrink-0" fill="none" viewBox="0 0 24 24">
-				<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
-				<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-			</svg>
-			<span>{{ anyGenerating ? 'Generating…' : `Generate All (${slots.length})` }}</span>
-		</button>
+			GIFs need to be regenerated after reopening a session.
+		</p>
 
 		<!-- Download All as ZIP (only when 2+ GIFs are ready) -->
 		<button

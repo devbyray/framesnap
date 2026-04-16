@@ -11,6 +11,7 @@ import { useSettings } from '~/composables/useSettings'
 import { useImageOptions } from '~/composables/useImageOptions'
 import { usePhotoEdit } from '~/composables/usePhotoEdit'
 import { useGifSlots } from '~/composables/useGifSlots'
+import { GIF_QUALITY_PRESETS } from '~/composables/useGif'
 
 const route = useRoute()
 const router = useRouter()
@@ -322,14 +323,12 @@ async function onGenerateAllGifs(): Promise<void> {
 				<GifSlotList
 					v-if="mode === 'gif'"
 					:slots="gifSlots"
-					:quality="gifQuality"
 					:video-duration="duration"
 					@add-from-playhead="onAddGifSlotFromPlayhead"
 					@remove="(id) => removeGifSlot(id, sessionId)"
 					@update="(id, start, end) => updateGifSlot(id, start, end, sessionId)"
 					@generate="onGenerateGifSlot"
 					@generate-all="onGenerateAllGifs"
-					@update:quality="setGifQuality"
 				/>
 			</div>
 
@@ -356,8 +355,42 @@ async function onGenerateAllGifs(): Promise<void> {
 					/>
 				</template>
 
-				<!-- GIF mode sidebar — output options only -->
+				<!-- GIF mode sidebar — quality + generate all -->
 				<template v-else>
+					<div>
+						<p class="text-sm font-semibold text-[var(--color-text-primary)] mb-3">GIF Quality</p>
+						<div class="flex flex-col gap-1.5">
+							<button
+								v-for="preset in GIF_QUALITY_PRESETS"
+								:key="preset.id"
+								class="flex items-center justify-between px-3 py-2 rounded-lg border text-sm transition-colors cursor-pointer"
+								:class="
+									gifQuality === preset.id
+										? 'border-teal-500 bg-teal-500/10 text-teal-400'
+										: 'border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-border-hover)]'
+								"
+								@click="setGifQuality(preset.id)"
+							>
+								<span class="font-medium">{{ preset.label }}</span>
+								<span class="text-xs opacity-75">{{ preset.description }}</span>
+							</button>
+						</div>
+					</div>
+
+					<div v-if="gifSlots.length > 0" class="border-t border-[var(--color-border)]" />
+					<div v-if="gifSlots.length > 0">
+						<button
+							class="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+							:disabled="gifAnyGenerating"
+							@click="onGenerateAllGifs"
+						>
+							<svg v-if="gifAnyGenerating" class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+								<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
+								<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+							</svg>
+							{{ gifAnyGenerating ? 'Generating…' : `Generate All (${gifSlots.length})` }}
+						</button>
+					</div>
 				</template>
 
 				<!-- Image options (crop/resolution/watermark) — always visible -->
