@@ -389,6 +389,196 @@ pub async fn generate_gif(
 	Ok(())
 }
 
+/// Controls how `extract_scene_frames` selects candidate frames for AI analysis.
+#[derive(Debug, Clone, Copy)]
+pub enum SamplingMode {
+	/// Try scene-change detection first; fall back to interval sampling when
+	/// fewer than 3 scene-change frames are found (good default).
+	Auto,
+	/// Evenly-spaced interval sampling (`fps=1/N`).  Best for continuous
+	/// footage like B-roll, drone, walk-and-talk.
+	Interval,
+	/// Scene-change detection at threshold 0.3.  Best for edited videos with
+	/// hard cuts — avoids sampling near-identical frames from the same shot.
+	SceneChanges,
+}
+
+impl SamplingMode {
+	pub fn from_str(s: &str) -> Self {
+		match s.to_lowercase().as_str() {
+			"continuous" | "interval" => SamplingMode::Interval,
+			"edited" | "scene" | "scenechanges" | "scene_changes" => SamplingMode::SceneChanges,
+			_ => SamplingMode::Auto,
+		}
+	}
+}
+
+/// Extract candidate frames from a video for AI analysis.
+///
+/// Dispatches to the appropriate strategy based on `mode`:
+/// - `Interval`: even spacing across the video (fps=1/N filter)
+/// - `SceneChanges`: only at histogram-difference cut points (threshold 0.3)
+/// - `Auto`: try SceneChanges first; if <3 frames found, retry with Interval
+///
+/// Returns `(timestamp_secs, frame_path)` pairs, capped at `max_frames`.
+pub async fn extract_scene_frames(
+	input: &Path,
+	out_dir: &Path,
+	max_frames: usize,
+	mode: SamplingMode,
+) -> Result<Vec<(f64, std::path::PathBuf)>> {
+	match mode {
+		SamplingMode::Interval => extract_frames_by_interval(input, out_dir, max_frames).await,
+		SamplingMode::SceneChanges => extract_frames_by_scene(input, out_dir, max_frames).await,
+		SamplingMode::Auto => {
+			// Try scene detection in a temporary subdir; fall back to interval if sparse
+			let scene_dir = out_dir.join("_scene_attempt");
+			let frames = extract_frames_by_scene(input, &scene_dir, max_frames)
+				.await
+				.unwrap_or_default();
+
+			if frames.len() >= 3 {
+				// Move frames from the subdir into the real out_dir
+				tokio::fs::create_dir_all(out_dir).await?;
+				let mut result = Vec::new();
+				for (ts, path) in frames {
+					let fname = path.file_name().unwrap().to_owned();
+					let dest = out_dir.join(fname);
+					let _ = tokio::fs::rename(&path, &dest).await;
+					result.push((ts, dest));
+				}
+				let _ = tokio::fs::remove_dir_all(&scene_dir).await;
+				Ok(result)
+			} else {
+				let _ = tokio::fs::remove_dir_all(&scene_dir).await;
+				extract_frames_by_interval(input, out_dir, max_frames).await
+			}
+		}
+	}
+}
+
+/// Evenly-spaced interval sampling using FFmpeg's `fps` filter.
+async fn extract_frames_by_interval(
+	input: &Path,
+	out_dir: &Path,
+	max_frames: usize,
+) -> Result<Vec<(f64, std::path::PathBuf)>> {
+	tokio::fs::create_dir_all(out_dir).await?;
+
+	let (duration, _, _) = probe_video(input).await?;
+	if duration < 0.5 {
+		return Err(anyhow!("Video is too short to extract frames"));
+	}
+
+	// Space max_frames evenly: minimum 0.5 s apart, maximum 60 s apart.
+	let interval = (duration / max_frames as f64).clamp(0.5, 60.0);
+	let fps_filter = format!("fps={:.6},scale=640:-2", 1.0 / interval);
+	let frame_pattern = out_dir.join("scene_%04d.jpg");
+
+	let status = Command::new("ffmpeg")
+		.args(["-y", "-i"])
+		.arg(input)
+		.args(["-vf", &fps_filter, "-frames:v", &max_frames.to_string(), "-q:v", "4"])
+		.arg(&frame_pattern)
+		.stdin(Stdio::null())
+		.stdout(Stdio::null())
+		.stderr(Stdio::null())
+		.status()
+		.await?;
+
+	if !status.success() {
+		return Err(anyhow!("ffmpeg frame extraction failed"));
+	}
+
+	let mut results: Vec<(f64, std::path::PathBuf)> = Vec::new();
+	let mut idx = 1usize;
+	loop {
+		let frame_path = out_dir.join(format!("scene_{:04}.jpg", idx));
+		if !frame_path.exists() {
+			break;
+		}
+		let ts = ((idx - 1) as f64 * interval).min(duration - 0.001);
+		results.push((ts, frame_path));
+		idx += 1;
+		if results.len() >= max_frames {
+			break;
+		}
+	}
+
+	Ok(results)
+}
+
+/// Scene-change detection sampling using FFmpeg's `select` filter + `showinfo`.
+///
+/// Captures pts_time values from showinfo stderr output to accurately map
+/// output frame files back to their source timestamps.
+async fn extract_frames_by_scene(
+	input: &Path,
+	out_dir: &Path,
+	max_frames: usize,
+) -> Result<Vec<(f64, std::path::PathBuf)>> {
+	tokio::fs::create_dir_all(out_dir).await?;
+
+	let frame_pattern = out_dir.join("scene_%04d.jpg");
+	// showinfo is placed before scale so pts_time values reflect source timestamps.
+	let vf = format!("select='gt(scene,0.3)',showinfo,scale=640:-2");
+
+	let output = Command::new("ffmpeg")
+		.args(["-y", "-i"])
+		.arg(input)
+		.args([
+			"-vf",
+			&vf,
+			"-vsync",
+			"vfr",
+			"-frames:v",
+			&max_frames.to_string(),
+			"-q:v",
+			"4",
+		])
+		.arg(&frame_pattern)
+		.stdin(Stdio::null())
+		.stdout(Stdio::null())
+		.stderr(Stdio::piped())
+		.output()
+		.await?;
+
+	// Parse pts_time values from showinfo lines in stderr.
+	// Example line: "[Parsed_showinfo_1 @ 0x…] n:  0 pts:  0 pts_time:0.000000 …"
+	let stderr = String::from_utf8_lossy(&output.stderr);
+	let mut timestamps: Vec<f64> = Vec::new();
+	for line in stderr.lines() {
+		if line.contains("pts_time:") && line.contains("Parsed_showinfo") {
+			if let Some(rest) = line.split("pts_time:").nth(1) {
+				let ts_str: String =
+					rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+				if let Ok(ts) = ts_str.parse::<f64>() {
+					timestamps.push(ts);
+				}
+			}
+		}
+	}
+
+	// Pair output files with their parsed timestamps.
+	let mut results: Vec<(f64, std::path::PathBuf)> = Vec::new();
+	let mut idx = 1usize;
+	loop {
+		let frame_path = out_dir.join(format!("scene_{:04}.jpg", idx));
+		if !frame_path.exists() {
+			break;
+		}
+		// Fall back to 1 fps estimate if showinfo parsing yielded fewer entries
+		let ts = timestamps.get(idx - 1).copied().unwrap_or(idx as f64 - 1.0);
+		results.push((ts, frame_path));
+		idx += 1;
+		if results.len() >= max_frames {
+			break;
+		}
+	}
+
+	Ok(results)
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;

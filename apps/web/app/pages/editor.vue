@@ -5,6 +5,7 @@ import CropOverlay from '~/components/CropOverlay.vue'
 import WatermarkOverlay from '~/components/WatermarkOverlay.vue'
 import PhotoEditPanel from '~/components/PhotoEditPanel.vue'
 import MarkerFrameGrid from '~/components/MarkerFrameGrid.vue'
+import AiScanPanel from '~/components/AiScanPanel.vue'
 import { useSettings } from '~/composables/useSettings'
 import { useImageOptions } from '~/composables/useImageOptions'
 import { usePhotoEdit } from '~/composables/usePhotoEdit'
@@ -199,29 +200,43 @@ async function onGenerateGif(): Promise<void> {
 			</NuxtLink>
 			<h1 class="text-lg font-semibold">Framesnap</h1>
 
-			<!-- Mode toggle -->
-			<div class="flex items-center gap-1 bg-[var(--color-surface-overlay)] rounded-lg p-1 border border-[var(--color-border)]">
-				<button
-					class="px-3 py-1.5 rounded text-sm font-medium transition-colors"
-					:class="mode === 'photo' ? 'bg-[var(--color-accent)] text-white' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]'"
-					@click="switchMode('photo')"
+			<div class="flex items-center gap-3">
+				<!-- Mode toggle -->
+				<div class="flex items-center gap-1 bg-[var(--color-surface-overlay)] rounded-lg p-1 border border-[var(--color-border)]">
+					<button
+						class="px-3 py-1.5 rounded text-sm font-medium transition-colors"
+						:class="mode === 'photo' ? 'bg-[var(--color-accent)] text-white' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]'"
+						@click="switchMode('photo')"
+					>
+						📷 Photos
+					</button>
+					<button
+						class="px-3 py-1.5 rounded text-sm font-medium transition-colors"
+						:class="mode === 'gif' ? 'bg-teal-600 text-white' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]'"
+						@click="switchMode('gif')"
+					>
+						🎞 GIF
+					</button>
+					<button
+						class="px-3 py-1.5 rounded text-sm font-medium transition-colors"
+						:class="mode === 'edit' ? 'bg-purple-600 text-white' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]'"
+						@click="switchMode('edit')"
+					>
+						🖼 Edit Photos
+					</button>
+				</div>
+
+				<!-- Settings gear -->
+				<NuxtLink
+					to="/settings"
+					title="Settings"
+					class="p-2 rounded-lg text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-overlay)] transition-colors"
 				>
-					📷 Photos
-				</button>
-				<button
-					class="px-3 py-1.5 rounded text-sm font-medium transition-colors"
-					:class="mode === 'gif' ? 'bg-teal-600 text-white' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]'"
-					@click="switchMode('gif')"
-				>
-					🎞 GIF
-				</button>
-				<button
-					class="px-3 py-1.5 rounded text-sm font-medium transition-colors"
-					:class="mode === 'edit' ? 'bg-purple-600 text-white' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]'"
-					@click="switchMode('edit')"
-				>
-					🖼 Edit Photos
-				</button>
+					<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+					</svg>
+				</NuxtLink>
 			</div>
 		</header>
 
@@ -311,6 +326,11 @@ async function onGenerateGif(): Promise<void> {
 						:export-error="exportError"
 						@export="onExport"
 					/>
+					<div class="border-t border-[var(--color-border)]" />
+				<AiScanPanel
+					:session-id="sessionId ?? ''"
+					@add-marker="onAddMarker"
+				/>
 				</template>
 
 				<!-- GIF mode sidebar -->

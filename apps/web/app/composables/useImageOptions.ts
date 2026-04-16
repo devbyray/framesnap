@@ -58,16 +58,16 @@ export function useImageOptions(settings: AppSettings | null) {
 	const maxWidth = ref<number | null>(null)
 
 	// Watermark — seed from server defaults if present
-	const def = settings?.defaultWatermark
-	const watermarkEnabled = ref(!!def)
+	const def = settings?.watermark
+	const watermarkEnabled = ref(!!(def?.text || def?.type))
 	const watermarkType = ref<'text' | 'image'>(
 		def?.type === 'image' ? 'image' : 'text',
 	)
 	const watermarkText = ref(def?.text ?? 'Framesnap')
 	const watermarkColor = ref(def?.color ?? '#ffffff')
 	const watermarkFontSize = ref(def?.fontSize ?? 24)
-	const watermarkMargin = ref<number>(10)
-	const watermarkImageSize = ref<number>(15)
+	const watermarkMargin = ref<number>(def?.margin ?? 10)
+	const watermarkImageSize = ref<number>(def?.imageSize ?? 15)
 	const watermarkPosition = ref<WatermarkPosition>(
 		(def?.position as WatermarkPosition) ?? 'bottom-right',
 	)
@@ -75,14 +75,14 @@ export function useImageOptions(settings: AppSettings | null) {
 	const isUploadingWatermark = ref(false)
 	const watermarkUploadError = ref<string | null>(null)
 
-	// Opacity & color controls
-	const watermarkBgColor = ref('#000000')
-	const watermarkTextOpacity = ref(85)
-	const watermarkBgOpacity = ref(40)
-	const watermarkImageOpacity = ref(100)
+	// Opacity & color controls — seeded from server defaults
+	const watermarkBgColor = ref(def?.bgColor ?? '#000000')
+	const watermarkTextOpacity = ref(def?.textOpacity ?? 85)
+	const watermarkBgOpacity = ref(def?.bgOpacity ?? 40)
+	const watermarkImageOpacity = ref(def?.imageOpacity ?? 100)
 
 	// If the server locks the watermark, users cannot disable it.
-	const watermarkLocked = computed(() => settings?.watermarkLocked ?? false)
+	const watermarkLocked = computed(() => settings?.watermark?.locked ?? false)
 
 	async function uploadWatermarkPng(sessionId: string, file: File): Promise<boolean> {
 		isUploadingWatermark.value = true

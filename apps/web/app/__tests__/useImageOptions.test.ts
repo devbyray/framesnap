@@ -19,14 +19,22 @@ describe('useImageOptions', () => {
 
 	it('seeds watermark from server settings', () => {
 		const settings: AppSettings = {
-			watermarkLocked: false,
-			defaultWatermark: {
+			ollamaUrl: 'http://localhost:11434',
+			ollamaModel: 'gemma3:4b',
+			ollamaTimeoutSecs: 60,
+			watermark: {
 				type: 'text',
 				text: 'My Brand',
 				color: '#ff0000',
+				bgColor: '#000000',
 				fontSize: 32,
+				textOpacity: 85,
+				bgOpacity: 40,
+				imageOpacity: 100,
 				position: 'top-left',
-				hasImage: false,
+				margin: 10,
+				imageSize: 25,
+				locked: false,
 			},
 		}
 		const opts = useImageOptions(settings)
@@ -39,8 +47,23 @@ describe('useImageOptions', () => {
 
 	it('reflects watermarkLocked from settings', () => {
 		const settings: AppSettings = {
-			watermarkLocked: true,
-			defaultWatermark: null,
+			ollamaUrl: 'http://localhost:11434',
+			ollamaModel: 'gemma3:4b',
+			ollamaTimeoutSecs: 60,
+			watermark: {
+				type: null,
+				text: '',
+				color: '#ffffff',
+				bgColor: '#000000',
+				fontSize: 24,
+				textOpacity: 85,
+				bgOpacity: 40,
+				imageOpacity: 100,
+				position: 'bottom-right',
+				margin: 10,
+				imageSize: 25,
+				locked: true,
+			},
 		}
 		const opts = useImageOptions(settings)
 		expect(opts.watermarkLocked.value).toBe(true)
