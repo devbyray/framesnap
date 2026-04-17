@@ -195,7 +195,7 @@ async function onGenerateAllGifs(): Promise<void> {
 </script>
 
 <template>
-	<main class="min-h-screen flex flex-col gap-6 p-6 max-w-7xl mx-auto">
+	<main class="w-full min-h-screen flex flex-col gap-6 p-6 max-w-7xl mx-auto">
 		<!-- Header -->
 		<header class="flex items-center justify-between">
 			<NuxtLink to="/" class="flex items-center gap-2 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors text-sm">
@@ -252,7 +252,7 @@ async function onGenerateAllGifs(): Promise<void> {
 			class="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-6"
 		>
 			<!-- Left: player + timeline -->
-			<div class="flex flex-col gap-4">
+			<div class="flex flex-col gap-4 min-w-0">
 				<!-- Video wrapper — position:relative so CropOverlay can sit on top -->
 				<div ref="videoWrapperRef" class="relative">
 					<VideoPlayer
@@ -333,7 +333,7 @@ async function onGenerateAllGifs(): Promise<void> {
 			</div>
 
 			<!-- Right: context-sensitive sidebar (photo + gif modes) -->
-			<aside class="flex flex-col gap-6">
+			<aside class="flex flex-col gap-6 min-w-0">
 				<!-- Photo mode sidebar -->
 				<template v-if="mode === 'photo'">
 					<div>
@@ -405,7 +405,7 @@ async function onGenerateAllGifs(): Promise<void> {
 		<!-- Edit Photos mode — full-width, no video player or timeline -->
 		<div v-else class="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6">
 			<!-- Main: photo grid -->
-			<div class="flex flex-col gap-4">
+			<div class="flex flex-col gap-4 min-w-0">
 				<div>
 					<p class="text-sm font-medium text-[var(--color-text-primary)] mb-1">Edit Photos</p>
 					<p class="text-xs text-[var(--color-text-muted)]">Upload photos or add extracted frames, then export with crop &amp; watermark applied</p>
@@ -420,7 +420,7 @@ async function onGenerateAllGifs(): Promise<void> {
 			</div>
 
 			<!-- Sidebar: output options only -->
-			<aside class="flex flex-col gap-6">
+			<aside class="flex flex-col gap-6 min-w-0">
 				<div>
 					<p class="text-sm font-semibold text-[var(--color-text-primary)] mb-3">Output Options</p>
 					<ImageOptionsPanel :options="imageOptions" :session-id="sessionId ?? null" />
